@@ -1,0 +1,28 @@
+@import 'tailwindcss';
+@import '@openpost/dither/style.css';
+@import 'tw-animate-css';
+@import '@fontsource-variable/geist';
+@import '@fontsource-variable/geist-mono';
+@import '@fontsource-variable/manrope/wght.css';
+@import '@fontsource-variable/inter';
+@import '@openpost/ui/tokens.css';
+
+@source './**/*.{svelte,ts}';
+/* The console renders the web app's admin components; scan them and the shared
+   components they compose. Size is no concern for an internal tool. */
+@source '../../../apps/web/src/lib/components';
+
+@custom-variant dark (&:is(.dark *));
+@custom-variant rtl (&:where(:dir(rtl)));
+@custom-variant ltr (&:where(:dir(ltr)));
+@plugin '@tailwindcss/forms';
+@plugin '@tailwindcss/typography';
+
+@import '@openpost/ui/style.css';
+
+:root {
+	--dither-chart-font: var(--theme-font-sans);
+	--dither-chart-case: none;
+	--dither-chart-tracking: normal;
+	--dither-chart-label-size: 0.8125rem;
+}

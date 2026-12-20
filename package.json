@@ -1,0 +1,14 @@
+{
+	"name": "@postmovo/admin",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"dev": "../node_modules/.bin/vite dev --host 127.0.0.1 --port 4330",
+		"build": "../node_modules/.bin/vite build",
+		"check": "../node_modules/.bin/svelte-kit sync && ../node_modules/.bin/svelte-check --tsconfig ./tsconfig.json",
+		"serve": "bun serve.ts"
+	},
+	"imports": {
+		"#lib/*": "./src/lib/*"
+	}
+}
