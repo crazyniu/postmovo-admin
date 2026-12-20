@@ -6,21 +6,31 @@ settings, audit log, backups. Product decisions: `postmovo-internal`
 
 It is a static SvelteKit app that renders the web app's existing admin
 components (`@openpost/web/lib/*`) and calls the PostMovo server's
-`/api/v1/admin/*` API. It has no install of its own: check it out inside a
-PostMovo checkout, which ignores this folder through `.git/info/exclude`.
+`/api/v1/admin/*` API. It has no install of its own: it lives inside a PostMovo checkout and
+resolves everything from it. The live console uses a worktree kept on the
+trunk (`dev/postmovo-brand`), so it only ever builds merged code, never
+another branch's work in progress. The checkout ignores this folder through
+`.git/info/exclude`.
 
 ```sh
-cd <postmovo checkout>
-git clone https://github.com/crazyniu/postmovo-admin.git admin
-echo /admin/ >> .git/info/exclude
-bun install                                   # the checkout's dependencies
+# once: a trunk worktree with its own install
+git -C <postmovo checkout> worktree add --detach ~/orca/workspaces/postmovo/admin-host origin/dev/postmovo-brand
+cd ~/orca/workspaces/postmovo/admin-host
+bun install --frozen-lockfile
 bun run --cwd apps/web generate:i18n          # messages the components use
-cd admin
-bun run dev      # http://127.0.0.1:4330, proxies to POSTMOVO_ADMIN_BACKEND (default 127.0.0.1:18080)
-bun run check
-bun run build    # static site in build/
-bun serve.ts     # serves build/ and forwards /api, /media, /avatars on POSTMOVO_ADMIN_PORT (18090)
+bun run --cwd apps/web sync                   # writes apps/web/node_modules/$app/tsconfig.json
+git clone https://github.com/crazyniu/postmovo-admin.git admin
+
+# update to the latest trunk and rebuild (serve.ts picks up the new build)
+git fetch origin && git checkout --detach origin/dev/postmovo-brand
+bun install --frozen-lockfile && bun run --cwd apps/web generate:i18n
+cd admin && git pull && bun run check && bun run build
 ```
+
+`bun run dev` serves on http://127.0.0.1:4330 and proxies to
+`POSTMOVO_ADMIN_BACKEND` (default 127.0.0.1:18080). `bun serve.ts` serves
+`build/` and forwards /api, /media and /avatars on `POSTMOVO_ADMIN_PORT`
+(18090); it runs in the Orca terminal `postmovo-admin`.
 
 ## Deployment
 

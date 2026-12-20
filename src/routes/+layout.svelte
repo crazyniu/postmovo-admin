@@ -40,7 +40,7 @@
 </script>
 
 <svelte:head>
-	<title>PostMovo Admin</title>
+	<title>Admin</title>
 </svelte:head>
 
 <ModeWatcher />

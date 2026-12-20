@@ -42,7 +42,7 @@
 		<Sidebar.Header class="p-3">
 			<div class="flex items-center gap-2 px-1">
 				<img src="/postmovo-mark.png" alt="" class="size-7 rounded-md" />
-				<span class="text-sm font-semibold group-data-[collapsible=icon]:hidden">PostMovo Admin</span>
+				<span class="text-sm font-semibold group-data-[collapsible=icon]:hidden">Admin</span>
 			</div>
 		</Sidebar.Header>
 		<Sidebar.Content>

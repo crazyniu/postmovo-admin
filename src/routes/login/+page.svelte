@@ -67,7 +67,7 @@
 	<form class="w-full max-w-sm space-y-5" onsubmit={submit}>
 		<div class="flex items-center gap-2">
 			<img src="/postmovo-mark.png" alt="" class="size-8 rounded-md" />
-			<h1 class="text-lg font-semibold">PostMovo Admin</h1>
+			<h1 class="text-lg font-semibold">Admin</h1>
 		</div>
 		{#if error}
 			<InlineNotice tone="error" message={error} />
