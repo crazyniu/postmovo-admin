@@ -19,6 +19,7 @@
 		{ label: 'Overview', href: '/', icon: 'home' },
 		{ label: 'Users', href: '/users', icon: 'users' },
 		{ label: 'Platform apps', href: '/settings?section=provider-apps', icon: 'key' },
+		{ label: 'Themes', href: '/appearance', icon: 'appearance' },
 		{ label: 'Settings', href: '/settings', icon: 'settings' },
 		{ label: 'Audit log', href: '/audit', icon: 'history' }
 	];
