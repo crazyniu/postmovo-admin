@@ -43,8 +43,8 @@ CLOUDFLARE_API_TOKEN=… CLOUDFLARE_ACCOUNT_ID=… \
 ```
 
 - `worker.js` serves `build/` and hands /api, /media and /avatars to the app
-  Worker `postmovo-app` through a service binding, with the admin Host
-  unchanged, so the server's same-origin session check passes. Sign in with the
+  Worker `postmovo-app` through a service binding, under the app's own host:
+  the server takes any other host for a short link domain. Sign in with the
   instance admin account; customer accounts are refused and signed out.
 - Cloudflare Access guards the host and lets in only the owner's address (email
   code). The Worker verifies the Access token again; after recreating the

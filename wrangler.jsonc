@@ -16,6 +16,7 @@
   "services": [{ "binding": "SERVER", "service": "postmovo-app" }],
   "observability": { "enabled": true },
   "vars": {
+    "APP_ORIGIN": "https://app.postmovo.com",
     "ACCESS_TEAM_DOMAIN": "wild-rain-0141.cloudflareaccess.com",
     "ACCESS_AUDIENCE": "dd98cb3a6fd3911f274f95ceee05ac8f4632c21b09fc05979ae5bb9e54b21a82"
   }

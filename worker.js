@@ -1,6 +1,6 @@
 // Serves the built console and hands API and media requests to the PostMovo app
-// Worker unchanged, host included, so the server's same-origin session check
-// sees one origin: the admin host.
+// Worker under the app's own host: the server takes every other host for a
+// customer's short link domain.
 //
 // Cloudflare Access guards the host. The Worker checks the Access token again,
 // so a missing or changed Access application closes the console instead of
@@ -44,14 +44,29 @@ export async function validAccessToken(token, { team, audience }, fetcher = fetc
   }
 }
 
+/**
+ * The request as the app's own page would send it. Only an Origin that is this console becomes the
+ * app's; any other one stays, so the server's same-origin session check still refuses it.
+ */
+export function serverRequest(request, appOrigin) {
+  const url = new URL(request.url);
+  const headers = new Headers(request.headers);
+  if (headers.get("Origin") === url.origin) headers.set("Origin", appOrigin);
+  headers.delete("Referer");
+  headers.delete("Cf-Access-Jwt-Assertion");
+  const target = new URL(url.pathname + url.search, appOrigin);
+  return new Request(target, new Request(request, { headers, redirect: "manual" }));
+}
+
 export default {
   async fetch(request, env) {
     const access = { team: env.ACCESS_TEAM_DOMAIN, audience: env.ACCESS_AUDIENCE };
     if (!(await validAccessToken(request.headers.get("Cf-Access-Jwt-Assertion"), access)))
       return new Response("Forbidden", { status: 403 });
     const { pathname } = new URL(request.url);
-    const source = FORWARDED.test(pathname) ? env.SERVER : env.ASSETS;
-    const answer = await source.fetch(request);
+    const answer = FORWARDED.test(pathname)
+      ? await env.SERVER.fetch(serverRequest(request, env.APP_ORIGIN))
+      : await env.ASSETS.fetch(request);
     const response = new Response(answer.body, answer);
     response.headers.set("X-Robots-Tag", "noindex, nofollow");
     response.headers.set("X-Frame-Options", "DENY");
