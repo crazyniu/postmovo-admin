@@ -28,18 +28,30 @@ cd admin && git pull && bun run check && bun run build
 ```
 
 `bun run dev` serves on http://127.0.0.1:4330 and proxies to
-`POSTMOVO_ADMIN_BACKEND` (default 127.0.0.1:18080). `bun serve.ts` serves
-`build/` and forwards /api, /media and /avatars on `POSTMOVO_ADMIN_PORT`
-(18090); it runs in the Orca terminal `postmovo-admin`.
+`POSTMOVO_ADMIN_BACKEND` (default 127.0.0.1:18080). `bun serve.ts` does the
+same for a finished build; both are for local work only.
 
 ## Deployment
 
-- Any host name works, even one unrelated to postmovo.com. `serve.ts` forwards
-  API requests with the admin Host unchanged, so the server's same-origin
-  session check passes without server changes. Sign in with the instance admin
-  account; customer accounts are refused and signed out.
-- Publish it through the Cloudflare Tunnel (ingress → `serve.ts`) and put the
-  host behind Cloudflare Access, allowing only the owner.
-- Block `/api/v1/admin/` on app.postmovo.com with a Cloudflare rule, so the
-  admin API is reachable only through the admin host.
+The live console is the Cloudflare Worker `postmovo-admin` at
+https://1.shopkivoo.com:
+
+```sh
+bun run check && bun run build && bun test worker.test.js
+CLOUDFLARE_API_TOKEN=… CLOUDFLARE_ACCOUNT_ID=… \
+  ../deploy/cloudflare/app/node_modules/.bin/wrangler deploy
+```
+
+- `worker.js` serves `build/` and hands /api, /media and /avatars to the app
+  Worker `postmovo-app` through a service binding, with the admin Host
+  unchanged, so the server's same-origin session check passes. Sign in with the
+  instance admin account; customer accounts are refused and signed out.
+- Cloudflare Access guards the host and lets in only the owner's address (email
+  code). The Worker verifies the Access token again; after recreating the
+  Access application, update `ACCESS_AUDIENCE` in `wrangler.jsonc`.
+- The deploy token covers postmovo.com only, so `wrangler deploy` uploads the
+  code and then reports an error for the route. The route
+  `1.shopkivoo.com/*` already exists; the upload is live.
+- A rule on postmovo.com blocks `/api/v1/admin/` on app.postmovo.com, so the
+  admin API is reachable only through this console.
 - Impersonation links open the customer app (the server's frontend URL).
