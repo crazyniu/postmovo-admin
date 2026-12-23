@@ -2,6 +2,8 @@
 	import type { Snippet } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import { setMode, userPrefersMode } from 'mode-watcher';
+	import * as DropdownMenu from '@openpost/ui/components/dropdown-menu';
 	import * as Sidebar from '@openpost/ui/components/sidebar';
 	import { ThemeIcon } from '@openpost/ui/themes/icons/index';
 	import type { ThemeIconRole } from '@openpost/ui/themes/index';
@@ -19,11 +21,20 @@
 		{ label: 'Overview', href: '/', icon: 'home' },
 		{ label: 'Users', href: '/users', icon: 'users' },
 		{ label: 'Platform apps', href: '/settings?section=provider-apps', icon: 'key' },
-		{ label: 'Themes', href: '/appearance', icon: 'appearance' },
 		{ label: 'Settings', href: '/settings', icon: 'settings' },
 		{ label: 'Audit log', href: '/audit', icon: 'history' },
 		{ label: 'Security', href: '/security', icon: 'security' }
 	];
+
+	const modes = [
+		{ value: 'light', label: 'Light' },
+		{ value: 'dark', label: 'Dark' },
+		{ value: 'system', label: 'System' }
+	] as const;
+	type Mode = (typeof modes)[number]['value'];
+	const modeLabel = $derived(
+		modes.find((mode) => mode.value === userPrefersMode.current)?.label ?? 'System'
+	);
 
 	const current = $derived(page.url.pathname + page.url.search);
 	const activeHref = $derived(
@@ -71,6 +82,28 @@
 				{$auth.user?.email}
 			</div>
 			<Sidebar.Menu>
+				<Sidebar.MenuItem>
+					<DropdownMenu.Root>
+						<DropdownMenu.Trigger>
+							{#snippet child({ props })}
+								<Sidebar.MenuButton {...props} tooltipContent="Appearance">
+									<ThemeIcon role="appearance" class="size-4" />
+									<span>Appearance: {modeLabel}</span>
+								</Sidebar.MenuButton>
+							{/snippet}
+						</DropdownMenu.Trigger>
+						<DropdownMenu.Content side="top" align="start">
+							<DropdownMenu.RadioGroup
+								value={userPrefersMode.current}
+								onValueChange={(value) => setMode(value as Mode)}
+							>
+								{#each modes as mode (mode.value)}
+									<DropdownMenu.RadioItem value={mode.value}>{mode.label}</DropdownMenu.RadioItem>
+								{/each}
+							</DropdownMenu.RadioGroup>
+						</DropdownMenu.Content>
+					</DropdownMenu.Root>
+				</Sidebar.MenuItem>
 				<Sidebar.MenuItem>
 					<Sidebar.MenuButton tooltipContent="Sign out" onclick={signOut}>
 						<ThemeIcon role="logout" class="size-4" />

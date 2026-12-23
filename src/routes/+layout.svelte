@@ -10,7 +10,6 @@
 	import { Button } from '@openpost/ui/components/button';
 	import { auth } from '@openpost/web/lib/stores/auth.ts';
 	import { workspaceCtx } from '@openpost/web/lib/stores/workspace.svelte.ts';
-	import ThemeAppShell from '@openpost/web/lib/components/themes/theme-app-shell.svelte';
 	import { queryClient } from '@openpost/web/lib/query/client.ts';
 	import AppLoading from '@openpost/web/lib/components/app-loading.svelte';
 	import InlineNotice from '@openpost/web/lib/components/inline-notice.svelte';
@@ -23,11 +22,9 @@
 	provideAdminUiMessages();
 
 	const onLogin = $derived(page.url.pathname === '/login');
-	// Theme Studio and its editor are full pages with their own header, as in the app.
-	const fullPage = $derived(page.url.pathname.startsWith('/themes'));
 	const isAdmin = $derived($auth.isAuthenticated && Boolean($auth.user?.is_admin));
 
-	// Themes belong to the admin's current workspace, which also skins this console.
+	// The shared settings components read the admin's current workspace.
 	$effect(() => {
 		if (isAdmin) void workspaceCtx.initialize();
 	});
@@ -56,7 +53,6 @@
 
 <ModeWatcher />
 <QueryClientProvider client={queryClient}>
-	<ThemeAppShell />
 	<Tooltip.Provider>
 		{#if onLogin}
 			{@render children()}
@@ -78,13 +74,9 @@
 			</main>
 		{:else}
 			<TwoStepGate>
-				{#if fullPage}
+				<AdminShell>
 					{@render children()}
-				{:else}
-					<AdminShell>
-						{@render children()}
-					</AdminShell>
-				{/if}
+				</AdminShell>
 			</TwoStepGate>
 		{/if}
 	</Tooltip.Provider>
