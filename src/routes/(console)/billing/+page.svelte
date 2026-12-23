@@ -4,15 +4,17 @@
 	import Badge from '#lib/ui/badge.svelte';
 	import Empty from '#lib/ui/empty.svelte';
 	import Head from '#lib/ui/head.svelte';
+	import Pages from '#lib/ui/pages.svelte';
 	import Panel from '#lib/ui/panel.svelte';
 	import PlanBadge from '#lib/ui/plan-badge.svelte';
 	import Table from '#lib/ui/table.svelte';
+	import Tabs from '#lib/ui/tabs.svelte';
 
 	let { data } = $props();
 	const clock = useClock();
 	const figures = $derived([
-		{ label: 'Paying customers', value: number(data.paying) },
-		{ label: 'Payments overdue', value: number(data.pastDue), bad: data.pastDue > 0 },
+		{ label: 'Paying customers', value: number(data.counts.paying) },
+		{ label: 'Payments overdue', value: number(data.counts.overdue), bad: data.counts.overdue > 0 },
 		{ label: 'Trials running', value: number(data.byPlan.trial) },
 		{ label: 'Trials ending in 7 days', value: number(data.ending) }
 	]);
@@ -25,7 +27,7 @@
 		<p class="text-night-ink-2">Monthly revenue</p>
 		<p class="mt-2 font-display text-5xl font-semibold tracking-[-0.04em]">{money(data.revenue)}</p>
 		<p class="mt-2 text-night-ink-2">
-			{data.paying
+			{data.counts.paying
 				? `${money(data.revenue * 12)} a year at today's subscriptions`
 				: 'Subscriptions count here once customers can pay through Paddle.'}
 		</p>
@@ -44,43 +46,52 @@
 	</section>
 	<Panel title="Plans"><PlanBar counts={data.byPlan} /></Panel>
 
-	<Panel
-		title="On more than Free"
-		note="Paid plans, plans you gave, and trials"
-		flush
-		class="lg:col-span-3"
-	>
+	<Panel flush class="lg:col-span-3">
+		<div class="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+			<h2 class="text-[0.95rem]">Plans above Free</h2>
+			<Tabs
+				label="Group"
+				name="group"
+				options={[
+					{ value: '', label: 'All', count: data.counts.all },
+					{ value: 'paying', label: 'Paying', count: data.counts.paying },
+					{ value: 'overdue', label: 'Overdue', count: data.counts.overdue, bad: true },
+					{ value: 'trial', label: 'Trials', count: data.counts.trial },
+					{ value: 'given', label: 'Given', count: data.counts.given }
+				]}
+			/>
+		</div>
 		{#if data.organizations.length}
 			<Table
 				label="Organizations on more than Free"
 				columns={[
 					{ label: 'Organization' },
 					{ label: 'Plan' },
-					{ label: 'Paid by' },
-					{ label: 'Channels', end: true },
+					{ label: 'Paid by', class: 'max-md:hidden' },
+					{ label: 'Channels', end: true, class: 'max-md:hidden' },
 					{ label: 'A month', end: true },
-					{ label: 'Next' }
+					{ label: 'Next', class: 'max-sm:hidden md:ps-10!' }
 				]}
 			>
 				{#each data.organizations as row (row.id)}
 					<tr class="relative">
-						<td>
+						<td class="max-sm:w-full max-sm:max-w-0">
 							{#if row.user_id}
 								<a
 									href="/customers/{row.user_id}"
-									class="block max-w-72 truncate font-medium after:absolute after:inset-0"
+									class="block truncate sm:max-w-72 font-medium after:absolute after:inset-0"
 								>
 									{row.name}
 								</a>
 							{:else}
-								<span class="block max-w-72 truncate font-medium">{row.name}</span>
+								<span class="block truncate sm:max-w-72 font-medium">{row.name}</span>
 							{/if}
-							<span class="block max-w-72 truncate text-[0.8rem] text-ink-3">
+							<span class="block truncate sm:max-w-72 text-[0.8rem] text-ink-3">
 								{row.email ?? 'No owner'}
 							</span>
 						</td>
 						<td><PlanBadge plan={row.in_effect} /></td>
-						<td>
+						<td class="max-md:hidden">
 							{#if row.subscription_status === 'past_due' && row.paying}
 								<Badge tone="bad">Payment overdue</Badge>
 							{:else}
@@ -95,13 +106,13 @@
 								</span>
 							{/if}
 						</td>
-						<td class="text-end tabular-nums">
+						<td class="text-end tabular-nums max-md:hidden">
 							{number(row.used_channels)}{row.in_effect === 'trial'
 								? ''
 								: ` of ${number(row.channels ?? 0)}`}
 						</td>
 						<td class="text-end tabular-nums">{row.paying ? money(row.revenue) : ''}</td>
-						<td class="whitespace-nowrap text-ink-2">
+						<td class="whitespace-nowrap text-ink-2 max-sm:hidden md:ps-10!">
 							{#if row.in_effect === 'trial'}
 								Ends {clock.day(row.trial_ends_at!)}
 							{:else if row.ends_at}
@@ -115,6 +126,9 @@
 					</tr>
 				{/each}
 			</Table>
+			<Pages total={data.total} size={data.query.size} current={data.query.page} />
+		{:else if data.query.group}
+			<Empty title="Nobody in this group" />
 		{:else}
 			<Empty title="Everyone is on Free" note="Trials and paid plans appear here." />
 		{/if}

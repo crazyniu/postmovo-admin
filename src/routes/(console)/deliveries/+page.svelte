@@ -2,8 +2,10 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import ExternalLink from '@lucide/svelte/icons/external-link';
+	import { address } from '#lib/address.ts';
 	import { ago, number, useClock } from '#lib/format.ts';
 	import { networkName } from '#lib/networks.ts';
+	import Channel from '#lib/ui/channel.svelte';
 	import Empty from '#lib/ui/empty.svelte';
 	import Head from '#lib/ui/head.svelte';
 	import Network from '#lib/ui/network.svelte';
@@ -11,6 +13,7 @@
 	import Panel from '#lib/ui/panel.svelte';
 	import Period from '#lib/ui/period.svelte';
 	import ResultBadge from '#lib/ui/result-badge.svelte';
+	import Search from '#lib/ui/search.svelte';
 	import Select from '#lib/ui/select.svelte';
 	import Table from '#lib/ui/table.svelte';
 	import Tabs from '#lib/ui/tabs.svelte';
@@ -24,29 +27,28 @@
 			.reduce((sum, row) => sum + row.n, 0);
 	const networks = $derived([...new Set(data.counts.map((row) => row.platform))].sort());
 
-	function chooseNetwork(network: string) {
-		const query = new URLSearchParams(page.url.search);
-		query.delete('page');
-		if (network) query.set('network', network);
-		else query.delete('network');
-		void goto(query.size ? `?${query}` : '/deliveries', { replace: true, reset: false });
-	}
+	const most = $derived(Math.max(1, ...data.reasons.map((reason) => reason.n)));
+	const narrowed = $derived(Boolean(data.query.search || data.query.network));
 </script>
 
-<Head title="Deliveries" note="Every post on its way to a network, without its text">
-	<Period />
-</Head>
+<Head title="Deliveries" note="Every post on its way to a network"><Period /></Head>
 
 {#if data.reasons.length}
 	<Panel title="Why posts failed" class="mb-5" flush>
 		<ul class="pb-3">
 			{#each data.reasons as reason (reason.platform + reason.reason)}
 				<li
-					class="grid grid-cols-[2rem_minmax(0,1fr)] gap-x-3 px-5 py-2 sm:grid-cols-[2rem_9rem_minmax(0,1fr)]"
+					class="grid grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-x-3 px-5 py-2 sm:grid-cols-[1rem_minmax(0,1fr)_12rem_2rem]"
 				>
-					<span class="text-end font-display font-semibold tabular-nums">{number(reason.n)}</span>
-					<span><Network network={reason.platform} /></span>
-					<span class="text-ink-2 max-sm:col-start-2">{reason.reason}</span>
+					<Network network={reason.platform} name={false} />
+					<span class="text-ink-2">{reason.reason}</span>
+					<span class="h-1.5 rounded-full bg-sunken max-sm:hidden" aria-hidden="true">
+						<span
+							class="block h-full rounded-full bg-[var(--chart-bad)]"
+							style="width: {(reason.n / most) * 100}%"
+						></span>
+					</span>
+					<span class="text-end font-medium tabular-nums">{number(reason.n)}</span>
 				</li>
 			{/each}
 		</ul>
@@ -54,31 +56,42 @@
 {/if}
 
 <Panel flush>
-	<div class="flex flex-wrap items-center gap-2 px-5 pt-1 pb-4">
-		<div class="max-w-full overflow-x-auto">
-			<Tabs
-				label="Result"
-				name="result"
+	<div class="space-y-3 px-5 py-4">
+		<Tabs
+			label="Result"
+			name="result"
+			options={[
+				{
+					value: '',
+					label: 'Sent',
+					count: count('published') + count('failed') + count('publishing')
+				},
+				{ value: 'published', label: 'Delivered', count: count('published') },
+				{ value: 'failed', label: 'Failed', count: count('failed'), bad: true },
+				{ value: 'publishing', label: 'Waiting', count: count('publishing') },
+				{ value: 'scheduled', label: 'Scheduled', count: count('scheduled') }
+			]}
+		/>
+		<div class="flex flex-wrap items-center gap-2">
+			<Search
+				label="Search deliveries"
+				placeholder="Email, workspace or channel"
+				value={data.query.search}
+			/>
+			<Select
+				class="max-sm:flex-1 sm:w-44"
+				label="Network"
+				hideLabel
+				value={data.query.network}
+				onpick={(network) =>
+					goto(address(page.url, { network, page: null }), { replace: true, reset: false })
+				}
 				options={[
-					{ value: '', label: 'Sent' },
-					{ value: 'failed', label: `Failed ${number(count('failed'))}` },
-					{ value: 'published', label: `Delivered ${number(count('published'))}` },
-					{ value: 'publishing', label: `Waiting ${number(count('publishing'))}` },
-					{ value: 'scheduled', label: `Scheduled ${number(count('scheduled'))}` }
+					{ value: '', label: 'Every network' },
+					...networks.map((network) => ({ value: network, label: networkName(network) }))
 				]}
 			/>
 		</div>
-		<Select
-			class="ms-auto"
-			label="Network"
-			hideLabel
-			value={data.query.network}
-			onchange={(event) => chooseNetwork(event.currentTarget.value)}
-			options={[
-				{ value: '', label: 'Every network' },
-				...networks.map((network) => ({ value: network, label: networkName(network) }))
-			]}
-		/>
 	</div>
 	{#if data.deliveries.length}
 		<Table
@@ -86,21 +99,25 @@
 			columns={[
 				{ label: 'Channel' },
 				{ label: 'Result' },
-				{ label: 'Customer' },
-				{ label: 'When' },
-				{ label: 'Open', hidden: true }
+				{ label: 'Customer', class: 'max-md:hidden' },
+				{ label: 'When', class: 'max-sm:hidden' },
+				{ label: 'Open', silent: true, class: 'max-sm:hidden' }
 			]}
 		>
 			{#each data.deliveries as row (row.id)}
-				<tr class="align-top">
-					<td>
-						<Network network={row.platform} />
-						<span class="block max-w-52 truncate text-[0.8rem] text-ink-3">
-							{row.account_username || 'Channel removed'}
-						</span>
+				<tr>
+					<td class="max-w-40 sm:max-w-56 sm:min-w-44">
+						<Channel
+							network={row.platform}
+							title={row.account_username || 'Channel removed'}
+							note={networkName(row.platform)}
+						/>
 					</td>
-					<td class="min-w-64">
+					<td class="max-sm:w-full sm:min-w-64">
 						<ResultBadge status={row.status} />
+						<span class="mt-1 block text-[0.8rem] text-ink-3 sm:hidden">
+							{clock.moment(row.at)}
+						</span>
 						{#if row.status !== 'published' && row.error_message}
 							<p class="mt-1.5 max-w-md text-[0.8rem] text-ink-2">{row.error_message}</p>
 							{#if row.error_retry_at && row.status === 'publishing'}
@@ -110,27 +127,27 @@
 							{/if}
 						{/if}
 					</td>
-					<td>
+					<td class="max-md:hidden">
 						{#if row.user_id}
 							<a
 								href="/customers/{row.user_id}"
-								class="block max-w-56 truncate font-medium hover:underline"
+								class="block max-w-64 truncate font-medium hover:underline"
 							>
 								{row.email}
 							</a>
 						{:else}
 							<span class="text-ink-3">Account deleted</span>
 						{/if}
-						<span class="block max-w-56 truncate text-[0.8rem] text-ink-3">{row.workspace}</span>
+						<span class="block max-w-64 truncate text-[0.8rem] text-ink-3">{row.workspace}</span>
 					</td>
-					<td class="whitespace-nowrap text-ink-2">{clock.moment(row.at)}</td>
-					<td class="text-end">
+					<td class="whitespace-nowrap text-ink-2 max-sm:hidden">{clock.moment(row.at)}</td>
+					<td class="text-end max-sm:hidden">
 						{#if row.external_url?.startsWith('https://')}
 							<a
 								href={row.external_url}
 								target="_blank"
 								rel="noreferrer"
-								class="inline-flex rounded-md p-1.5 text-ink-3 hover:bg-sunken hover:text-ink"
+								class="-my-1 inline-flex rounded-md p-1.5 text-ink-3 hover:bg-sunken hover:text-ink"
 								aria-label="Open the post at the network"
 							>
 								<ExternalLink class="size-4" />
@@ -140,8 +157,13 @@
 				</tr>
 			{/each}
 		</Table>
-		<Pages total={data.total} size={data.size} current={data.query.page} />
+		<Pages total={data.total} size={data.query.size} current={data.query.page} />
 	{:else}
-		<Empty title="No post here" note="Choose a longer period or another result." />
+		<Empty
+			title="No post here"
+			note={
+				narrowed ? 'Try another search or network.' : 'Choose a longer period or another result.'
+			}
+		/>
 	{/if}
 </Panel>

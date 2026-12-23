@@ -45,8 +45,8 @@ describe('authenticator codes', () => {
 	});
 	test('the address names the console and the account', () => {
 		const url = new URL(totpAddress(secret, 'a+b@example.com'));
-		expect(decodeURIComponent(url.pathname)).toContain('PostMovo Admin:a+b@example.com');
-		expect(url.searchParams.get('issuer')).toBe('PostMovo Admin');
+		expect(decodeURIComponent(url.pathname)).toContain('Admin:a+b@example.com');
+		expect(url.searchParams.get('issuer')).toBe('Admin');
 	});
 	test('a sealed secret opens only with its own key', async () => {
 		const key = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64');

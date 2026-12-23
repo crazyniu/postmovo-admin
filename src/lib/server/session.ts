@@ -8,7 +8,7 @@ const IDLE = 24 * HOUR;
 const LONGEST = 7 * 24 * HOUR;
 /** Security changes ask who you are again after this long. */
 const CONFIRMED_FOR = 15 * 60_000;
-const COOKIE = '__Host-postmovo-admin';
+const COOKIE = '__Host-session';
 
 export interface Admin {
 	id: string;

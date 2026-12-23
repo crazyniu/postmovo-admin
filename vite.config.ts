@@ -38,5 +38,7 @@ export default defineConfig(({ command }) => ({
 			}
 		})
 	],
+	// Small fonts would become data: addresses, which the policy above blocks.
+	build: { assetsInlineLimit: 0 },
 	ssr: { noExternal: ['bits-ui'] }
 }));

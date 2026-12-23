@@ -13,6 +13,6 @@ export async function business(): Promise<Business> {
 	return postgres(env.BUSINESS.connectionString, {
 		max: 5,
 		fetch_types: false,
-		connection: { application_name: 'postmovo-admin' }
+		connection: { application_name: 'admin-console' }
 	});
 }

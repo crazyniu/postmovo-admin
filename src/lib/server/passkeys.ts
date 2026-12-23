@@ -74,7 +74,7 @@ export async function newPasskeyOptions(cookies: Cookies, url: URL, admin: Admin
 		.bind(admin.id)
 		.all<{ id: string; transports: string }>();
 	const options = await generateRegistrationOptions({
-		rpName: 'PostMovo Admin',
+		rpName: 'Admin',
 		rpID: url.hostname,
 		userID: utf8(admin.id),
 		userName: admin.email,

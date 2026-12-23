@@ -4,7 +4,7 @@
 </script>
 
 <svelte:head>
-	<title>{page.status} | PostMovo Admin</title>
+	<title>{page.status} | Admin</title>
 </svelte:head>
 
 <main class="grid min-h-dvh place-items-center p-6 text-center">

@@ -18,7 +18,7 @@ export async function loadOverview(period: Period) {
 	const before = sql`(${days[0]!}::date - ${period}::int)::timestamp at time zone ${zone}`;
 	const deliveredAt = sql`coalesce(p.actual_run_at, r.updated_at)`;
 
-	const [totals, signUps, deliveries, networks, plans, newest] = await Promise.all([
+	const [totals, signUps, deliveries, networks, plans, newest, latest] = await Promise.all([
 		sql<
 			{
 				customers: number;
@@ -27,6 +27,7 @@ export async function loadOverview(period: Period) {
 				active: number;
 				workspaces: number;
 				channels: number;
+				new_channels: number;
 				reconnect: number;
 				stuck_jobs: number;
 				failed_jobs: number;
@@ -41,6 +42,7 @@ export async function loadOverview(period: Period) {
 				  where coalesce(last_used_at, created_at) > now() - interval '7 days')::int as active,
 				(select count(*) from workspaces)::int as workspaces,
 				(select count(*) from social_accounts where is_active)::int as channels,
+				(select count(*) from social_accounts where is_active and created_at >= ${from})::int as new_channels,
 				(select count(*) from social_accounts where is_active and coalesce(preflight_failure, '') <> '')::int as reconnect,
 				(select count(*) from jobs where status = 'pending' and run_at < now() - interval '10 minutes')::int as stuck_jobs,
 				(select count(*) from jobs where status = 'failed' and created_at > now() - interval '7 days')::int as failed_jobs,
@@ -63,7 +65,23 @@ export async function loadOverview(period: Period) {
 		sql<
 			{ id: string; email: string; display_name: string; avatar_url: string; created_at: Date }[]
 		>`
-			select id, email::text, display_name, avatar_url, created_at from users order by created_at desc limit 6`
+			select id, email::text, display_name, avatar_url, created_at from users order by created_at desc limit 5`,
+		sql<
+			{
+				id: string;
+				platform: string;
+				status: string;
+				user_id: string | null;
+				email: string | null;
+				workspace: string;
+				at: Date;
+			}[]
+		>`
+			select r.id, r.platform, r.status, u.id as user_id, u.email::text, w.name as workspace, ${deliveredAt} as at
+			from renditions r join publications p on p.id = r.publication_id
+			join workspaces w on w.id = p.workspace_id left join users u on u.id = p.created_by
+			where r.status in ('published', 'failed', 'publishing')
+			order by at desc limit 5`
 	]);
 
 	const total = totals[0]!;
@@ -101,6 +119,7 @@ export async function loadOverview(period: Period) {
 		failed,
 		networks: [...networks],
 		plans: byPlan,
-		newest: [...newest]
+		newest: [...newest],
+		latest: [...latest]
 	};
 }

@@ -9,7 +9,11 @@
 	--canvas: #f5f3fa;
 	--panel: #ffffff;
 	--sunken: #f1eef8;
+	/* Table heads and the row under the pointer. */
+	--tint: #f9f7fd;
 	--raised: #ffffff;
+	--pop: #ffffff;
+	--pop-shadow: 0 0 0 1px rgb(27 20 48 / 0.03), 0 10px 32px rgb(27 20 48 / 0.16);
 	--line: #e3deef;
 	--line-strong: #cbc3df;
 	--ink: #1b1430;
@@ -39,7 +43,10 @@
 	--canvas: #0f0b19;
 	--panel: #171224;
 	--sunken: #1f1930;
+	--tint: #1b1529;
 	--raised: #3a2f57;
+	--pop: #1f1930;
+	--pop-shadow: 0 0 0 1px rgb(0 0 0 / 0.3), 0 12px 36px rgb(0 0 0 / 0.5);
 	--line: #2b2340;
 	--line-strong: #43385f;
 	--ink: #f1eef9;
@@ -67,7 +74,10 @@
 	--color-canvas: var(--canvas);
 	--color-panel: var(--panel);
 	--color-sunken: var(--sunken);
+	--color-tint: var(--tint);
 	--color-raised: var(--raised);
+	--color-pop: var(--pop);
+	--shadow-pop: var(--pop-shadow);
 	--color-line: var(--line);
 	--color-line-strong: var(--line-strong);
 	--color-ink: var(--ink);
@@ -122,6 +132,23 @@
 	}
 	.on-night :focus-visible {
 		outline-color: #d6c6ff;
+	}
+	input[type='number'] {
+		appearance: textfield;
+	}
+	input[type='number']::-webkit-inner-spin-button,
+	input[type='number']::-webkit-outer-spin-button {
+		appearance: none;
+	}
+	/* Lists and menus that open over the page. */
+	.pop[data-state='open'] {
+		animation: pop 130ms ease-out;
+	}
+	@keyframes pop {
+		from {
+			opacity: 0;
+			transform: translateY(-4px) scale(0.98);
+		}
 	}
 	::selection {
 		background: #612bd3;

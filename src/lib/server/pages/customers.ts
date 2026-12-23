@@ -2,13 +2,15 @@ import { error } from '@sveltejs/kit';
 import { isPaidThroughPaddle, planInEffect, type PlanId, type PlanRow } from '#lib/plans.ts';
 import { business, type Business } from '../business.ts';
 
-export const PAGE_SIZE = 25;
+/** Posts on one page of a customer's own list. */
+export const POSTS = 8;
 
 export interface CustomerQuery {
 	search: string;
 	plan: PlanId | '';
 	sort: 'newest' | 'active' | 'posts';
 	page: number;
+	size: number;
 }
 
 /** The plan in effect of the organizations a person owns, best one first. */
@@ -63,11 +65,11 @@ export async function listCustomers(query: CustomerQuery) {
 			from users u where ${matches} and ${onPlan}
 		) customers
 		order by ${order}
-		limit ${PAGE_SIZE} offset ${(query.page - 1) * PAGE_SIZE}`;
+		limit ${query.size} offset ${(query.page - 1) * query.size}`;
 	return { customers: rows.map(({ total: _, ...row }) => row), total: rows[0]?.total ?? 0 };
 }
 
-export async function loadCustomer(id: string) {
+export async function loadCustomer(id: string, postsPage: number) {
 	const sql = await business();
 	const [users, organizations, workspaces, channels, posts, sessions] = await Promise.all([
 		sql<
@@ -143,7 +145,7 @@ export async function loadCustomer(id: string) {
 				coalesce(nullif(a.preflight_failure, ''), nullif(a.error_message, ''), '') as problem
 			from social_accounts a join workspaces w on w.id = a.workspace_id
 			join workspace_members m on m.workspace_id = w.id and m.user_id = ${id} and m.status = 'active'
-			order by a.is_active desc, a.platform, a.created_at limit 100`,
+			order by a.is_active desc, a.platform, a.created_at limit 500`,
 		sql<
 			{
 				id: string;
@@ -153,13 +155,14 @@ export async function loadCustomer(id: string) {
 				external_url: string | null;
 				workspace: string;
 				at: Date;
+				total: number;
 			}[]
 		>`
 			select r.id, r.platform, r.status, r.error_message, r.external_url, w.name as workspace,
-				coalesce(p.actual_run_at, p.scheduled_at, r.updated_at) as at
+				coalesce(p.actual_run_at, p.scheduled_at, r.updated_at) as at, (count(*) over ())::int as total
 			from renditions r join publications p on p.id = r.publication_id join workspaces w on w.id = p.workspace_id
 			where p.created_by = ${id} and r.status <> 'draft'
-			order by at desc limit 12`,
+			order by at desc limit ${POSTS} offset ${(postsPage - 1) * POSTS}`,
 		sql<
 			{
 				id: string;
@@ -171,7 +174,7 @@ export async function loadCustomer(id: string) {
 		>`
 			select id, user_agent, ip_address, last_used_at, created_at from user_sessions
 			where user_id = ${id} and revoked_at is null and expires_at > now()
-			order by coalesce(last_used_at, created_at) desc limit 20`
+			order by coalesce(last_used_at, created_at) desc limit 200`
 	]);
 	const user = users[0];
 	if (!user) error(404, 'This customer does not exist. Their account may have been deleted.');
@@ -184,7 +187,8 @@ export async function loadCustomer(id: string) {
 		})),
 		workspaces: [...workspaces],
 		channels: [...channels],
-		posts: [...posts],
+		posts: posts.map(({ total: _, ...row }) => row),
+		postsTotal: posts[0]?.total ?? 0,
 		sessions: [...sessions]
 	};
 }

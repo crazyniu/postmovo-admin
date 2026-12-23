@@ -13,7 +13,9 @@
 	import Field from '#lib/ui/field.svelte';
 	import Head from '#lib/ui/head.svelte';
 	import Notice from '#lib/ui/notice.svelte';
+	import Paged from '#lib/ui/paged.svelte';
 	import Panel from '#lib/ui/panel.svelte';
+	import Toast from '#lib/ui/toast.svelte';
 
 	let { data, form } = $props();
 	const clock = useClock();
@@ -96,7 +98,7 @@
 
 <Head title="Your sign-in" note={admin.email} />
 
-{#if text}<Notice {text} />{/if}
+<Toast {text} of={notice || form} />
 {#if !protectedBySecond}
 	<Notice bad text="Add a passkey or an authenticator app. The other pages open after that." />
 {/if}
@@ -106,41 +108,41 @@
 		<ul
 			class="[&>li]:flex [&>li]:items-start [&>li]:gap-4 [&>li]:border-t [&>li]:border-line [&>li]:px-5 [&>li]:py-4 [&>li:first-child]:border-t-0"
 		>
-			<li>
+			<li class="flex-wrap">
 				<Fingerprint class="mt-0.5 size-5 shrink-0 text-ink-3" />
 				<div class="min-w-0 flex-1">
 					<p class="font-medium">Passkeys</p>
 					<p class="text-[0.8rem] text-ink-3">
 						Fingerprint, face or a security key. Opens the console alone.
 					</p>
-					{#if data.passkeys.length}
-						<ul class="mt-3 space-y-2">
-							{#each data.passkeys as passkey (passkey.id)}
-								<li class="flex items-center gap-3 rounded-lg bg-sunken px-3 py-2">
-									<span class="min-w-0 flex-1">
-										<span class="block truncate font-medium">{passkey.name}</span>
-										<span class="block text-[0.8rem] text-ink-3">
-											{passkey.last_used_at
-												? `Last used ${ago(passkey.last_used_at)}`
-												: `Added ${clock.day(passkey.created_at)}`}
-										</span>
-									</span>
-									<Button
-										look="quiet"
-										aria-label="Remove {passkey.name}"
-										onclick={() => {
-											removing = passkey;
-											begin('remove');
-										}}
-									>
-										Remove
-									</Button>
-								</li>
-							{/each}
-						</ul>
-					{/if}
 				</div>
 				<Button onclick={() => begin('passkey')}>Add</Button>
+				{#if data.passkeys.length}
+					<ul class="w-full divide-y divide-line rounded-xl border border-line bg-tint sm:ms-9">
+						{#each data.passkeys as passkey (passkey.id)}
+							<li class="flex items-center gap-3 py-2 ps-3.5 pe-1.5">
+								<span class="min-w-0 flex-1">
+									<span class="block truncate font-medium">{passkey.name}</span>
+									<span class="block text-[0.8rem] text-ink-3">
+										{passkey.last_used_at
+											? `Last used ${ago(passkey.last_used_at)}`
+											: `Added ${clock.day(passkey.created_at)}`}
+									</span>
+								</span>
+								<Button
+									look="quiet"
+									aria-label="Remove {passkey.name}"
+									onclick={() => {
+										removing = passkey;
+										begin('remove');
+									}}
+								>
+									Remove
+								</Button>
+							</li>
+						{/each}
+					</ul>
+				{/if}
 			</li>
 			<li>
 				<KeyRound class="mt-0.5 size-5 shrink-0 text-ink-3" />
@@ -182,24 +184,28 @@
 				<Button onclick={() => begin('sessions')}>End the others</Button>
 			{/if}
 		{/snippet}
-		<ul class="pb-2">
-			{#each data.sessions as session (session.id)}
-				<li class="flex items-center gap-3 border-t border-line px-5 py-3 first:border-t-0">
-					<div class="min-w-0 flex-1">
-						<p class="font-medium">{device(session.user_agent)}</p>
-						<p class="text-[0.8rem] text-ink-3">
-							{session.ip}
-							{session.country}, since {clock.moment(session.created_at)}
-						</p>
-					</div>
-					{#if session.current}
-						<Badge tone="good">This one</Badge>
-					{:else}
-						<span class="text-[0.8rem] text-ink-3">{ago(session.last_seen_at)}</span>
-					{/if}
-				</li>
-			{/each}
-		</ul>
+		<Paged rows={data.sessions} size={6}>
+			{#snippet children(rows)}
+				<ul class="pb-2">
+					{#each rows as session (session.id)}
+						<li class="flex items-center gap-3 border-t border-line px-5 py-3 first:border-t-0">
+							<div class="min-w-0 flex-1">
+								<p class="font-medium">{device(session.user_agent)}</p>
+								<p class="text-[0.8rem] text-ink-3">
+									{[session.ip, session.country].filter(Boolean).join(' ')}, since
+									{clock.moment(session.created_at)}
+								</p>
+							</div>
+							{#if session.current}
+								<Badge tone="good">This one</Badge>
+							{:else}
+								<span class="text-[0.8rem] text-ink-3">{ago(session.last_seen_at)}</span>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+			{/snippet}
+		</Paged>
 	</Panel>
 </div>
 

@@ -7,17 +7,20 @@
 	import Avatar from '#lib/ui/avatar.svelte';
 	import Badge from '#lib/ui/badge.svelte';
 	import Button from '#lib/ui/button.svelte';
+	import Channel from '#lib/ui/channel.svelte';
 	import Dialog from '#lib/ui/dialog.svelte';
 	import Empty from '#lib/ui/empty.svelte';
 	import Field from '#lib/ui/field.svelte';
 	import Head from '#lib/ui/head.svelte';
 	import Network from '#lib/ui/network.svelte';
-	import Notice from '#lib/ui/notice.svelte';
+	import Paged from '#lib/ui/paged.svelte';
+	import Pages from '#lib/ui/pages.svelte';
 	import Panel from '#lib/ui/panel.svelte';
 	import PlanBadge from '#lib/ui/plan-badge.svelte';
 	import ResultBadge from '#lib/ui/result-badge.svelte';
 	import Select from '#lib/ui/select.svelte';
 	import Table from '#lib/ui/table.svelte';
+	import Toast from '#lib/ui/toast.svelte';
 
 	let { data, form } = $props();
 	const clock = useClock();
@@ -65,7 +68,13 @@
 
 <Head title={name} note={user.display_name ? user.email : undefined}>
 	{#snippet lead()}
-		<Button look="quiet" size="icon" href="/customers" aria-label="Back to customers">
+		<Button
+			look="quiet"
+			size="icon"
+			href="/customers"
+			class="-ms-2.5 -me-2"
+			aria-label="Back to customers"
+		>
 			<ChevronLeft class="size-5" />
 		</Button>
 		<Avatar {name} src={user.avatar_url} size={48} />
@@ -73,11 +82,7 @@
 	<Button onclick={() => (dialog = 'sign-out')}>Sign out everywhere</Button>
 </Head>
 
-{#if form?.done}
-	<Notice text={form.done} />
-{:else if form?.error}
-	<Notice text={form.error} bad />
-{/if}
+<Toast text={form?.done ?? form?.error ?? ''} bad={Boolean(form?.error)} of={form} />
 
 <dl
 	class="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-line bg-line sm:grid-cols-3 xl:grid-cols-6"
@@ -170,9 +175,9 @@
 					columns={[
 						{ label: 'Network' },
 						{ label: 'Result' },
-						{ label: 'Workspace' },
-						{ label: 'When' },
-						{ label: 'Open', hidden: true }
+						{ label: 'Workspace', class: 'max-md:hidden' },
+						{ label: 'When', class: 'max-sm:hidden' },
+						{ label: 'Open', silent: true, class: 'max-sm:hidden' }
 					]}
 				>
 					{#each data.posts as post (post.id)}
@@ -180,19 +185,22 @@
 							<td><Network network={post.platform} /></td>
 							<td>
 								<ResultBadge status={post.status} />
+								<span class="mt-1 block text-[0.8rem] text-ink-3 sm:hidden">
+									{clock.moment(post.at)}
+								</span>
 								{#if post.status !== 'published' && post.error_message}
 									<p class="mt-1 max-w-80 text-[0.8rem] text-ink-3">{post.error_message}</p>
 								{/if}
 							</td>
-							<td class="text-ink-2">{post.workspace}</td>
-							<td class="whitespace-nowrap text-ink-2">{clock.moment(post.at)}</td>
-							<td class="text-end">
+							<td class="text-ink-2 max-md:hidden">{post.workspace}</td>
+							<td class="whitespace-nowrap text-ink-2 max-sm:hidden">{clock.moment(post.at)}</td>
+							<td class="text-end max-sm:hidden">
 								{#if post.external_url?.startsWith('https://')}
 									<a
 										href={post.external_url}
 										target="_blank"
 										rel="noreferrer"
-										class="inline-flex rounded-md p-1.5 text-ink-3 hover:bg-sunken hover:text-ink"
+										class="-my-1 inline-flex rounded-md p-1.5 text-ink-3 hover:bg-sunken hover:text-ink"
 										aria-label="Open the post at the network"
 									>
 										<ExternalLink class="size-4" />
@@ -202,6 +210,13 @@
 						</tr>
 					{/each}
 				</Table>
+				<Pages
+					small
+					name="posts"
+					total={data.postsTotal}
+					size={data.postsSize}
+					current={data.postsPage}
+				/>
 			{:else}
 				<Empty title="No post yet" />
 			{/if}
@@ -210,41 +225,52 @@
 
 	<div class="min-w-0 space-y-5">
 		<Panel title="Channels" flush>
-			<ul class="pb-3">
-				{#each data.channels as channel (channel.id)}
-					<li class="flex items-start gap-3 px-5 py-2">
-						<span class="pt-0.5"><Network network={channel.platform} name={false} /></span>
-						<span class="min-w-0 flex-1">
-							<span class="block truncate {channel.is_active ? 'font-medium' : 'text-ink-3'}">
-								{channel.account_username || 'No name'}
-							</span>
-							<span class="block truncate text-[0.8rem] text-ink-3">{channel.workspace}</span>
-						</span>
-						{#if !channel.is_active}
-							<Badge>Disconnected</Badge>
-						{:else if channel.problem}
-							<Badge tone="bad">Connect again</Badge>
-						{/if}
-					</li>
-				{:else}
-					<Empty title="No channel yet" />
-				{/each}
-			</ul>
+			{#if data.channels.length}
+				<Paged rows={data.channels} size={8}>
+					{#snippet children(rows)}
+						<ul class="pb-3">
+							{#each rows as channel (channel.id)}
+								<li class="flex items-center gap-3 px-5 py-2">
+									<Channel
+										network={channel.platform}
+										title={channel.account_username || 'No name'}
+										note={channel.workspace}
+										off={!channel.is_active}
+									/>
+									{#if !channel.is_active}
+										<Badge>Disconnected</Badge>
+									{:else if channel.problem}
+										<Badge tone="bad">Reconnect</Badge>
+									{/if}
+								</li>
+							{/each}
+						</ul>
+					{/snippet}
+				</Paged>
+			{:else}
+				<Empty title="No channel yet" />
+			{/if}
 		</Panel>
 		<Panel title="Signed in on" flush>
-			<ul class="pb-3">
-				{#each data.sessions as session (session.id)}
-					<li class="px-5 py-2">
-						<p class="font-medium">{device(session.user_agent)}</p>
-						<p class="text-[0.8rem] text-ink-3">
-							{session.ip_address || 'Unknown address'},
-							{ago(session.last_used_at ?? session.created_at)}
-						</p>
-					</li>
-				{:else}
-					<Empty title="Not signed in" />
-				{/each}
-			</ul>
+			{#if data.sessions.length}
+				<Paged rows={data.sessions} size={5}>
+					{#snippet children(rows)}
+						<ul class="pb-3">
+							{#each rows as session (session.id)}
+								<li class="px-5 py-2">
+									<p class="font-medium">{device(session.user_agent)}</p>
+									<p class="text-[0.8rem] text-ink-3">
+										{session.ip_address || 'Unknown address'},
+										{ago(session.last_used_at ?? session.created_at)}
+									</p>
+								</li>
+							{/each}
+						</ul>
+					{/snippet}
+				</Paged>
+			{:else}
+				<Empty title="Not signed in" />
+			{/if}
 		</Panel>
 	</div>
 </div>

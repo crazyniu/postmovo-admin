@@ -10,7 +10,7 @@
 </script>
 
 <svelte:head>
-	<title>{title} | PostMovo Admin</title>
+	<title>{title} | Admin</title>
 </svelte:head>
 
 <header class="mb-6 flex flex-wrap items-center gap-x-4 gap-y-3">

@@ -1,13 +1,17 @@
-import { listDeliveries, PAGE_SIZE, RESULTS } from '#lib/server/pages/deliveries.ts';
-import { pageNumber } from '#lib/server/page-number.ts';
+import { listDeliveries, RESULTS } from '#lib/server/pages/deliveries.ts';
+import { leaveEmptyPage, pageNumber, pageSize } from '#lib/server/page-number.ts';
 import { periodOf } from '#lib/server/period.ts';
 
 export async function load({ url }) {
 	const query = {
 		result: RESULTS.find((result) => result === url.searchParams.get('result')) ?? ('' as const),
 		network: (url.searchParams.get('network') ?? '').slice(0, 40),
+		search: (url.searchParams.get('search') ?? '').trim().slice(0, 200),
 		period: periodOf(url),
-		page: pageNumber(url)
+		page: pageNumber(url),
+		size: pageSize(url)
 	};
-	return { query, size: PAGE_SIZE, ...(await listDeliveries(query)) };
+	const list = await listDeliveries(query);
+	leaveEmptyPage(url, list.deliveries);
+	return { query, ...list };
 }

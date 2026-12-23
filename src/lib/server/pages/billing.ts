@@ -8,7 +8,10 @@ import {
 } from '#lib/plans.ts';
 import { business } from '../business.ts';
 
-export async function loadBilling() {
+export const GROUPS = ['paying', 'overdue', 'trial', 'given'] as const;
+export type Group = (typeof GROUPS)[number];
+
+export async function loadBilling(query: { group: Group | ''; page: number; size: number }) {
 	const sql = await business();
 	const rows = await sql<
 		(PlanRow & {
@@ -45,21 +48,33 @@ export async function loadBilling() {
 				: 0
 		};
 	});
-	const paying = organizations.filter((row) => row.paying);
 	const soon = Date.now() + 7 * 86_400_000;
+	// Everyone on more than Free, those who pay most first.
+	const listed = organizations
+		.filter((row) => row.in_effect !== 'free')
+		.sort(
+			(a, b) => b.revenue - a.revenue || PLANS.indexOf(a.in_effect) - PLANS.indexOf(b.in_effect)
+		);
+	const groups = {
+		'': listed,
+		paying: listed.filter((row) => row.paying),
+		overdue: listed.filter((row) => row.paying && row.subscription_status === 'past_due'),
+		trial: listed.filter((row) => row.in_effect === 'trial'),
+		given: listed.filter((row) => !row.paying && row.in_effect !== 'trial')
+	};
+	const shown = groups[query.group];
 	return {
 		byPlan,
-		revenue: paying.reduce((sum, row) => sum + row.revenue, 0),
-		paying: paying.length,
-		pastDue: paying.filter((row) => row.subscription_status === 'past_due').length,
-		ending: organizations.filter(
-			(row) => row.in_effect === 'trial' && new Date(row.trial_ends_at!).getTime() < soon
-		).length,
-		// Everyone on more than Free, those who pay most first.
-		organizations: organizations
-			.filter((row) => row.in_effect !== 'free')
-			.sort(
-				(a, b) => b.revenue - a.revenue || PLANS.indexOf(a.in_effect) - PLANS.indexOf(b.in_effect)
-			)
+		revenue: groups.paying.reduce((sum, row) => sum + row.revenue, 0),
+		ending: groups.trial.filter((row) => new Date(row.trial_ends_at!).getTime() < soon).length,
+		counts: {
+			all: listed.length,
+			paying: groups.paying.length,
+			overdue: groups.overdue.length,
+			trial: groups.trial.length,
+			given: groups.given.length
+		},
+		total: shown.length,
+		organizations: shown.slice((query.page - 1) * query.size, query.page * query.size)
 	};
 }

@@ -17,6 +17,10 @@ database, where the console has an account that reads a fixed list of columns.
 | Activity     | What was done in this console, and every sign-in                                         |
 | Your sign-in | Passkeys, password, authenticator app, recovery codes, sessions                          |
 
+Everything a visitor can load says only "Admin": the page titles, the icon, the cookies, the entry in
+an authenticator app and the scripts, which are public even before signing in. The product's name
+stays in `src/lib/server`; `tests/lists.test.ts` checks the rest.
+
 Settings of the app (platform apps, networks in review, limits) are Worker variables of the app
 and are not shown here.
 

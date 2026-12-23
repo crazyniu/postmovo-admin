@@ -5,6 +5,7 @@
 	import Pages from '#lib/ui/pages.svelte';
 	import Panel from '#lib/ui/panel.svelte';
 	import Table from '#lib/ui/table.svelte';
+	import Tabs from '#lib/ui/tabs.svelte';
 
 	let { data } = $props();
 	const clock = useClock();
@@ -24,40 +25,58 @@
 	};
 </script>
 
+{#snippet details(event: (typeof data.events)[number])}
+	{#if event.target_id}
+		<a href="/customers/{event.target_id}" class="font-medium text-ink hover:underline">
+			{event.target}
+		</a>{event.detail ? ',' : ''}
+	{/if}
+	{event.detail}
+{/snippet}
+
 <Head title="Activity" note="What was done in this console" />
 
 <Panel flush>
+	<div class="px-5 py-4">
+		<Tabs
+			label="Kind"
+			name="kind"
+			options={[
+				{ value: '', label: 'Everything', count: data.counts[''] },
+				{ value: 'changes', label: 'Changes', count: data.counts.changes },
+				{ value: 'sign-ins', label: 'Sign-ins', count: data.counts['sign-ins'] }
+			]}
+		/>
+	</div>
 	{#if data.events.length}
 		<Table
 			label="Activity"
 			columns={[
 				{ label: 'When' },
 				{ label: 'What' },
-				{ label: 'Details' },
-				{ label: 'Who' },
-				{ label: 'From' }
+				{ label: 'Details', class: 'max-sm:hidden' },
+				{ label: 'Who', class: 'max-lg:hidden' },
+				{ label: 'From', class: 'max-md:hidden' }
 			]}
 		>
 			{#each data.events as event (event.id)}
 				<tr>
-					<td class="whitespace-nowrap text-ink-2">{clock.moment(event.at)}</td>
+					<td class="whitespace-nowrap text-ink-2 max-sm:align-top">{clock.moment(event.at)}</td>
 					<td
-						class="font-medium whitespace-nowrap {event.action === 'sign-in-refused'
+						class="font-medium whitespace-nowrap max-sm:w-full {event.action === 'sign-in-refused'
 							? 'text-bad'
 							: ''}"
 					>
 						{names[event.action] ?? event.action}
+						<span class="block text-[0.8rem] font-normal whitespace-normal text-ink-3 sm:hidden">
+							{@render details(event)}
+						</span>
 					</td>
-					<td class="text-ink-2">
-						{#if event.target_id}
-							<a href="/customers/{event.target_id}" class="font-medium text-ink hover:underline">
-								{event.target}
-							</a>{event.detail ? ',' : ''}
-						{/if}
-						{event.detail}
+					<td class="text-ink-2 max-sm:hidden">
+						{@render details(event)}
 					</td>
-					<td class="text-ink-2">{event.admin_email || 'Unknown'}</td>
-					<td class="whitespace-nowrap text-ink-2">{event.ip} {event.country}</td>
+					<td class="text-ink-2 max-lg:hidden">{event.admin_email || 'Unknown'}</td>
+					<td class="whitespace-nowrap text-ink-2 max-md:hidden">{event.ip} {event.country}</td>
 				</tr>
 			{/each}
 		</Table>

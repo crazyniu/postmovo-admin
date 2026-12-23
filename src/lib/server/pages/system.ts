@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { business } from '../business.ts';
+import { jobName } from '../jobs.ts';
 
 export interface Watched {
 	name: string;
@@ -27,9 +28,25 @@ export async function checkAddresses(): Promise<Watched[]> {
 	);
 }
 
+/** The last 24 hours as "23 14", day of the month and hour in the console's time zone. */
+function lastHours(timeZone: string, now = Date.now()): string[] {
+	const format = new Intl.DateTimeFormat('en-GB', {
+		timeZone,
+		day: '2-digit',
+		hour: '2-digit',
+		hourCycle: 'h23'
+	});
+	return Array.from({ length: 24 }, (_, index) => {
+		const parts = format.formatToParts(now - (23 - index) * 3_600_000);
+		const of = (type: string) => parts.find((part) => part.type === type)?.value;
+		return `${of('day')} ${of('hour')}`;
+	});
+}
+
 export async function loadSystem() {
 	const sql = await business();
-	const [queue, failures, database] = await Promise.all([
+	const hours = lastHours(env.TIME_ZONE);
+	const [queue, failures, byHour, database] = await Promise.all([
 		sql<
 			{
 				type: string;
@@ -54,14 +71,22 @@ export async function loadSystem() {
 					'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', '…', 'g') as reason,
 				count(*)::int as n, max(created_at) as last
 			from jobs where status = 'failed' and created_at > now() - interval '30 days'
-			group by 1, 2 order by 4 desc limit 20`,
+			group by 1, 2 order by 4 desc limit 100`,
+		sql<{ hour: string; done: number; failed: number }[]>`
+			select to_char(created_at at time zone ${env.TIME_ZONE}, 'DD HH24') as hour,
+				(count(*) filter (where status <> 'failed'))::int as done,
+				(count(*) filter (where status = 'failed'))::int as failed
+			from jobs where created_at > now() - interval '23 hours' group by 1`,
 		sql<{ bytes: string; version: string }[]>`
 			select pg_database_size(current_database())::text as bytes,
 				(select max(version)::text from schema_versions) as version`
 	]);
 	return {
-		queue: [...queue],
-		failures: [...failures],
+		queue: queue.map((row) => ({ ...row, name: jobName(row.type) })),
+		failures: failures.map((row) => ({ ...row, name: jobName(row.type) })),
+		hours: hours.map((hour) => `${hour.slice(-2)}:00`),
+		done: hours.map((hour) => byHour.find((row) => row.hour === hour)?.done ?? 0),
+		failed: hours.map((hour) => byHour.find((row) => row.hour === hour)?.failed ?? 0),
 		database: { bytes: Number(database[0]!.bytes), version: database[0]!.version }
 	};
 }

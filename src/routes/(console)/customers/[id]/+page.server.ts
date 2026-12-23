@@ -5,12 +5,19 @@ import {
 	extendTrial,
 	givePlan,
 	loadCustomer,
+	POSTS,
 	signOutCustomer,
 	type PlanChange
 } from '#lib/server/pages/customers.ts';
+import { leaveEmptyPage, pageNumber } from '#lib/server/page-number.ts';
 import { visitorOf } from '#lib/server/session.ts';
 
-export const load = ({ params }) => loadCustomer(params.id);
+export async function load({ params, url }) {
+	const page = pageNumber(url, 'posts');
+	const customer = await loadCustomer(params.id, page);
+	leaveEmptyPage(url, customer.posts, 'posts');
+	return { ...customer, postsPage: page, postsSize: POSTS };
+}
 
 function planChange(form: FormData): PlanChange | null {
 	const plan = form.get('plan');

@@ -2,7 +2,10 @@ import { env } from 'cloudflare:workers';
 import { business } from '../business.ts';
 import { daysOf, type Period } from '../period.ts';
 
-export async function loadChannels(period: Period) {
+/** Rows on one page of the channels that have to be connected again. */
+export const BROKEN = 8;
+
+export async function loadChannels(period: Period, brokenPage: number) {
 	const sql = await business();
 	const zone = env.TIME_ZONE;
 	const from = sql`(${daysOf(period)[0]!}::date)::timestamp at time zone ${zone}`;
@@ -28,14 +31,15 @@ export async function loadChannels(period: Period) {
 				workspace: string;
 				user_id: string | null;
 				email: string | null;
+				total: number;
 			}[]
 		>`
 			select a.id, a.platform, a.account_username, w.name as workspace, u.id as user_id, u.email::text,
-				coalesce(nullif(a.error_message, ''), a.preflight_failure) as problem
+				coalesce(nullif(a.error_message, ''), a.preflight_failure) as problem, (count(*) over ())::int as total
 			from social_accounts a join workspaces w on w.id = a.workspace_id
 			left join organizations o on o.id = w.organization_id left join users u on u.id = o.created_by
 			where a.is_active and (coalesce(a.preflight_failure, '') <> '' or coalesce(a.error_message, '') <> '')
-			order by a.created_at desc limit 50`
+			order by a.created_at desc limit ${BROKEN} offset ${(brokenPage - 1) * BROKEN}`
 	]);
 	const count = (platform: string, status: string) =>
 		results.find((row) => row.platform === platform && row.status === status)?.n ?? 0;
@@ -47,6 +51,7 @@ export async function loadChannels(period: Period) {
 				failed: count(row.platform, 'failed')
 			}))
 			.sort((a, b) => b.connected - a.connected || b.delivered - a.delivered),
-		broken: [...broken]
+		broken: broken.map(({ total: _, ...row }) => row),
+		brokenTotal: broken[0]?.total ?? 0
 	};
 }

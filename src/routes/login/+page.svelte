@@ -41,7 +41,7 @@
 </script>
 
 <svelte:head>
-	<title>Sign in | PostMovo Admin</title>
+	<title>Sign in | Admin</title>
 </svelte:head>
 
 <div class="on-night relative isolate min-h-dvh overflow-hidden bg-night text-night-ink">
@@ -56,7 +56,7 @@
 	</picture>
 	<!-- Keeps the form on calm ground however the picture is cropped. -->
 	<div
-		class="absolute inset-y-0 start-0 -z-10 w-full bg-linear-to-t from-night via-night/85 to-night/40 lg:w-[46rem] lg:bg-linear-to-r lg:from-night lg:via-night/90 lg:to-transparent"
+		class="absolute inset-y-0 start-0 -z-10 w-full bg-linear-to-t from-night via-night/85 to-night/40 lg:w-[46rem] lg:bg-linear-to-r lg:from-night lg:via-night/95 lg:via-70% lg:to-transparent"
 	></div>
 
 	<main
@@ -64,7 +64,7 @@
 	>
 		<a href="/login" class="flex items-center gap-3 self-start rounded-lg">
 			<img src="/icon.svg" alt="" width="36" height="36" />
-			<span class="font-display text-lg font-semibold tracking-tight">PostMovo Admin</span>
+			<span class="font-display text-lg font-semibold tracking-tight">Admin</span>
 		</a>
 
 		<div class="py-12">
@@ -121,7 +121,7 @@
 			{:else}
 				<h1 class="text-4xl font-semibold tracking-[-0.03em]">Sign in</h1>
 				<p class="mt-3 text-[0.95rem] text-night-ink-2">
-					Customers, plans, deliveries and the health of PostMovo.
+					Use your passkey, or your email and password.
 				</p>
 				<button
 					type="button"
@@ -182,8 +182,6 @@
 			{/if}
 		</div>
 
-		<p class="text-[0.8rem] text-night-ink-2">
-			For the PostMovo team only. Every sign-in is recorded.
-		</p>
+		<p class="text-[0.8rem] text-night-ink-2">Authorized people only. Every sign-in is recorded.</p>
 	</main>
 </div>

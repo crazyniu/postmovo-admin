@@ -22,11 +22,11 @@
 		{/if}
 	{/each}
 </div>
-<ul class="mt-4 space-y-2.5">
+<ul class="mt-4 space-y-3">
 	{#each PLANS as plan (plan)}
 		<li class="flex items-center gap-2.5">
 			<span class="size-2.5 rounded-[3px]" style="background: {colors[plan]}"></span>
-			<a href="/customers?plan={plan}" class="flex-1 text-ink-2 hover:text-ink hover:underline">
+			<a href="/customers?plan={plan}" class="flex-1 text-ink-2 hover:text-ink">
 				{PLAN_NAMES[plan]}
 			</a>
 			<span class="text-ink-3 tabular-nums">{all ? percent(counts[plan], all) : ''}</span>

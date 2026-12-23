@@ -73,8 +73,8 @@ export async function matchTotp(
 }
 
 export function totpAddress(secret: string, email: string): string {
-	const label = encodeURIComponent(`PostMovo Admin:${email}`);
-	return `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent('PostMovo Admin')}`;
+	const label = encodeURIComponent(`Admin:${email}`);
+	return `otpauth://totp/${label}?secret=${secret}&issuer=Admin`;
 }
 
 async function sealingKey(key: string): Promise<CryptoKey> {

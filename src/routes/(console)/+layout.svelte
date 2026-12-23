@@ -5,7 +5,10 @@
 	import CreditCard from '@lucide/svelte/icons/credit-card';
 	import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
 	import LogOut from '@lucide/svelte/icons/log-out';
+	import ChevronsUpDown from '@lucide/svelte/icons/chevrons-up-down';
+	import Check from '@lucide/svelte/icons/check';
 	import Menu from '@lucide/svelte/icons/menu';
+	import Monitor from '@lucide/svelte/icons/monitor';
 	import Moon from '@lucide/svelte/icons/moon';
 	import Radio from '@lucide/svelte/icons/radio-tower';
 	import Send from '@lucide/svelte/icons/send';
@@ -14,6 +17,8 @@
 	import Sun from '@lucide/svelte/icons/sun';
 	import Users from '@lucide/svelte/icons/users';
 	import X from '@lucide/svelte/icons/x';
+	import Avatar from '#lib/ui/avatar.svelte';
+	import { DropdownMenu } from 'bits-ui';
 	import { provideClock } from '#lib/format.ts';
 
 	let { data, children } = $props();
@@ -21,32 +26,55 @@
 	// svelte-ignore state_referenced_locally
 	provideClock(data.timeZone);
 
-	const pages = [
-		{ href: '/', label: 'Overview', icon: LayoutDashboard },
-		{ href: '/customers', label: 'Customers', icon: Users },
-		{ href: '/billing', label: 'Billing', icon: CreditCard },
-		{ href: '/deliveries', label: 'Deliveries', icon: Send },
-		{ href: '/channels', label: 'Channels', icon: Radio },
-		{ href: '/system', label: 'System', icon: Server },
-		{ href: '/activity', label: 'Activity', icon: Activity }
+	/** Pages that belong together stand together. */
+	const groups = [
+		[{ href: '/', label: 'Overview', icon: LayoutDashboard }],
+		[
+			{ href: '/customers', label: 'Customers', icon: Users },
+			{ href: '/billing', label: 'Billing', icon: CreditCard }
+		],
+		[
+			{ href: '/deliveries', label: 'Deliveries', icon: Send },
+			{ href: '/channels', label: 'Channels', icon: Radio }
+		],
+		[
+			{ href: '/system', label: 'System', icon: Server },
+			{ href: '/activity', label: 'Activity', icon: Activity }
+		]
 	];
 	const isHere = (href: string) =>
 		href === '/' ? page.url.pathname === '/' : page.url.pathname.startsWith(href);
 	let open = $state(false);
 	afterNavigate(() => (open = false));
 
-	function switchTheme() {
-		const dark = !document.documentElement.classList.contains('dark');
+	let theme = $state('system');
+	$effect(() => {
 		try {
-			localStorage.setItem('theme', dark ? 'dark' : 'light');
+			theme = localStorage.getItem('theme') ?? 'system';
 		} catch {
-			document.documentElement.classList.toggle('dark', dark);
+			// Without storage the page follows the computer.
+		}
+	});
+	function chooseTheme(choice: string) {
+		theme = choice;
+		try {
+			if (choice === 'system') localStorage.removeItem('theme');
+			else localStorage.setItem('theme', choice);
+		} catch {
 			return;
 		}
 		dispatchEvent(new Event('themechange'));
 	}
+	const themes = [
+		{ value: 'light', label: 'Light', icon: Sun },
+		{ value: 'dark', label: 'Dark', icon: Moon },
+		{ value: 'system', label: 'Like the computer', icon: Monitor }
+	];
+	let signOut: HTMLFormElement;
 	const row =
 		'flex h-10 items-center gap-3 rounded-lg px-3 text-[0.9rem] text-night-ink-2 transition-colors hover:bg-night-2 hover:text-night-ink';
+	const entry =
+		'flex h-9 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-sm outline-none select-none data-highlighted:bg-sunken';
 </script>
 
 <svelte:window onkeydown={(event) => event.key === 'Escape' && (open = false)} />
@@ -75,7 +103,7 @@
 			{#if open}<X class="size-5" />{:else}<Menu class="size-5" />{/if}
 		</button>
 		<img src="/icon.svg" alt="" width="26" height="26" />
-		<span class="font-display font-semibold">PostMovo Admin</span>
+		<span class="font-display font-semibold">Admin</span>
 	</div>
 	{#if open}
 		<button
@@ -93,41 +121,76 @@
 	>
 		<a href="/" class="mx-1 my-5 hidden items-center gap-2.5 rounded-lg px-2 lg:flex">
 			<img src="/icon.svg" alt="" width="30" height="30" />
-			<span class="font-display text-[1.05rem] font-semibold tracking-tight">PostMovo Admin</span>
+			<span class="font-display text-[1.05rem] font-semibold tracking-tight">Admin</span>
 		</a>
-		<nav aria-label="Pages" class="flex-1 space-y-0.5 overflow-y-auto max-lg:pt-3">
-			{#each pages as item (item.href)}
-				{const here = $derived(isHere(item.href))}
-				<a
-					href={item.href}
-					aria-current={here ? 'page' : undefined}
-					class="{row} {here ? 'bg-[#612bd3]! font-medium text-white!' : ''}"
-				>
-					<item.icon class="size-4.5 shrink-0" />{item.label}
-				</a>
+		<nav aria-label="Pages" class="flex-1 space-y-5 overflow-y-auto max-lg:pt-3">
+			{#each groups as pages, index (index)}
+				<div class="space-y-0.5">
+					{#each pages as item (item.href)}
+						{const here = $derived(isHere(item.href))}
+						<a
+							href={item.href}
+							aria-current={here ? 'page' : undefined}
+							class="{row} {here ? 'bg-[#612bd3]! font-medium text-white!' : ''}"
+						>
+							<item.icon class="size-4.5 shrink-0" />{item.label}
+						</a>
+					{/each}
+				</div>
 			{/each}
 		</nav>
-		<div class="space-y-0.5 border-t border-night-line pt-3">
-			<a
-				href="/account"
-				aria-current={isHere('/account') ? 'page' : undefined}
-				class="{row} {isHere('/account') ? 'bg-[#612bd3]! font-medium text-white!' : ''}"
+		<DropdownMenu.Root>
+			<DropdownMenu.Trigger
+				aria-label="Your account: {data.admin.email}"
+				class="flex w-full items-center gap-2.5 rounded-xl p-2 text-start transition-colors hover:bg-night-2 data-[state=open]:bg-night-2 {isHere(
+					'/account'
+				)
+					? 'bg-night-2'
+					: ''}"
 			>
-				<ShieldCheck class="size-4.5 shrink-0" />Your sign-in
-			</a>
-			<button type="button" class="{row} w-full" onclick={switchTheme}>
-				<Moon class="size-4.5 shrink-0 dark:hidden" /><Sun
-					class="hidden size-4.5 shrink-0 dark:block"
-				/>
-				<span class="dark:hidden">Dark mode</span><span class="hidden dark:inline">Light mode</span>
-			</button>
-			<form method="POST" action="/sign-out">
-				<button class="{row} w-full"><LogOut class="size-4.5 shrink-0" />Sign out</button>
-			</form>
-			<p class="truncate px-3 pt-2 text-xs text-night-ink-2" title={data.admin.email}>
-				{data.admin.email}
-			</p>
-		</div>
+				<Avatar name={data.admin.name || data.admin.email} size={34} night />
+				<span class="min-w-0 flex-1 text-[0.8rem] leading-tight">
+					<span class="block truncate font-medium text-night-ink">
+						{data.admin.name || data.admin.email.split('@')[0]}
+					</span>
+					<span class="mt-0.5 block truncate text-night-ink-2">{data.admin.email}</span>
+				</span>
+				<ChevronsUpDown class="size-4 shrink-0 text-night-ink-2" />
+			</DropdownMenu.Trigger>
+			<DropdownMenu.Portal>
+				<DropdownMenu.Content
+					side="top"
+					align="start"
+					sideOffset={8}
+					class="pop z-50 w-[max(var(--bits-dropdown-menu-anchor-width),13.5rem)] rounded-xl border border-line bg-pop p-1.5 shadow-pop outline-none"
+				>
+					<DropdownMenu.Item class={entry} textValue="Your sign-in">
+						{#snippet child({ props })}
+							<a href="/account" {...props}>
+								<ShieldCheck class="size-4 text-ink-3" />Your sign-in
+							</a>
+						{/snippet}
+					</DropdownMenu.Item>
+					<DropdownMenu.Separator class="mx-1 my-1.5 h-px bg-line" />
+					<DropdownMenu.RadioGroup value={theme} onValueChange={chooseTheme} aria-label="Colors">
+						{#each themes as option (option.value)}
+							<DropdownMenu.RadioItem value={option.value} class={entry} closeOnSelect={false}>
+								{#snippet children({ checked })}
+									<option.icon class="size-4 text-ink-3" />
+									<span class="flex-1">{option.label}</span>
+									{#if checked}<Check class="size-4 text-brand-text" />{/if}
+								{/snippet}
+							</DropdownMenu.RadioItem>
+						{/each}
+					</DropdownMenu.RadioGroup>
+					<DropdownMenu.Separator class="mx-1 my-1.5 h-px bg-line" />
+					<DropdownMenu.Item class={entry} onSelect={() => signOut.requestSubmit()}>
+						<LogOut class="size-4 text-ink-3" />Sign out
+					</DropdownMenu.Item>
+				</DropdownMenu.Content>
+			</DropdownMenu.Portal>
+		</DropdownMenu.Root>
+		<form method="POST" action="/sign-out" bind:this={signOut} hidden></form>
 	</aside>
 
 	<main class="mx-auto w-full max-w-[84rem] min-w-0 px-4 py-6 sm:px-8 lg:py-8">

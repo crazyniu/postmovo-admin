@@ -14,7 +14,7 @@ export interface Ceremony {
 
 const LIFETIME = 10 * 60_000;
 const MAX_TRIES = 6;
-const cookieName = (kind: CeremonyKind) => `__Host-postmovo-${kind}`;
+const cookieName = (kind: CeremonyKind) => `__Host-${kind}`;
 
 export async function beginCeremony(
 	cookies: Cookies,
