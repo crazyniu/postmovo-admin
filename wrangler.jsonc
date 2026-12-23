@@ -2,7 +2,7 @@
   "name": "postmovo-admin",
   "main": "worker.js",
   "compatibility_date": "2026-12-17",
-  // Only the host behind Cloudflare Access may reach this Worker.
+  // One public address: the route below.
   "workers_dev": false,
   "preview_urls": false,
   "routes": [{ "pattern": "1.shopkivoo.com/*", "zone_name": "shopkivoo.com" }],
@@ -10,14 +10,12 @@
     "directory": "./build",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    // Files too are served only after the Access check in worker.js.
+    // Files too pass worker.js, which adds the response headers.
     "run_worker_first": true
   },
   "services": [{ "binding": "SERVER", "service": "postmovo-app" }],
   "observability": { "enabled": true },
   "vars": {
-    "APP_ORIGIN": "https://app.postmovo.com",
-    "ACCESS_TEAM_DOMAIN": "wild-rain-0141.cloudflareaccess.com",
-    "ACCESS_AUDIENCE": "dd98cb3a6fd3911f274f95ceee05ac8f4632c21b09fc05979ae5bb9e54b21a82"
+    "APP_ORIGIN": "https://app.postmovo.com"
   }
 }

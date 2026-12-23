@@ -46,9 +46,11 @@ CLOUDFLARE_API_TOKEN=… CLOUDFLARE_ACCOUNT_ID=… \
   Worker `postmovo-app` through a service binding, under the app's own host:
   the server takes any other host for a short link domain. Sign in with the
   instance admin account; customer accounts are refused and signed out.
-- Cloudflare Access guards the host and lets in only the owner's address (email
-  code). The Worker verifies the Access token again; after recreating the
-  Access application, update `ACCESS_AUDIENCE` in `wrangler.jsonc`.
+- Signing in takes a passkey, or the password and a second step (authenticator
+  app, passkey or recovery code). An admin without a second step sees only the
+  Security page: the server refuses the admin API until one is set up. The app
+  Worker's secret `POSTMOVO_ADMIN_CONSOLE_ORIGIN` holds this console's address;
+  without it the server neither accepts passkeys here nor asks for two steps.
 - The deploy token covers postmovo.com only, so `wrangler deploy` uploads the
   code and then reports an error for the route. The route
   `1.shopkivoo.com/*` already exists; the upload is live.
