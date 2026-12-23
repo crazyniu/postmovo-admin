@@ -66,6 +66,7 @@ test("asks the server under the app's host, body and cookies included", async ()
   expect(sent.headers.get("Origin")).toBe("https://app.test");
   expect(sent.headers.get("Cookie")).toBe("a=b");
   expect(sent.headers.get("Cf-Access-Jwt-Assertion")).toBeNull();
+  expect(sent.headers.get("X-PostMovo-Console-Origin")).toBe("https://admin.test");
 });
 
 test.each(["https://evil.test", "null"])("keeps the foreign origin %s for the server to refuse", (origin) => {

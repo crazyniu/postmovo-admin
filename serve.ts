@@ -17,6 +17,7 @@ async function proxy(request: Request, url: URL, peer: string | undefined) {
 	const target = new URL(url.pathname + url.search, backend);
 	const headers = new Headers(request.headers);
 	headers.set('host', url.host);
+	headers.set('x-postmovo-console-origin', url.origin);
 	if (!headers.has('x-forwarded-proto')) headers.set('x-forwarded-proto', url.protocol.slice(0, -1));
 	if (peer && !headers.has('x-forwarded-for')) headers.set('x-forwarded-for', peer);
 	const hasBody = request.method !== 'GET' && request.method !== 'HEAD';

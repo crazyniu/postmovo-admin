@@ -16,6 +16,7 @@
 	import InlineNotice from '@openpost/web/lib/components/inline-notice.svelte';
 	import { provideAdminUiMessages } from '#lib/ui-messages.ts';
 	import AdminShell from '#lib/admin-shell.svelte';
+	import TwoStepGate from '#lib/two-step-gate.svelte';
 
 	let { children }: { children: Snippet } = $props();
 
@@ -75,12 +76,16 @@
 					}}>Sign out</Button
 				>
 			</main>
-		{:else if fullPage}
-			{@render children()}
 		{:else}
-			<AdminShell>
-				{@render children()}
-			</AdminShell>
+			<TwoStepGate>
+				{#if fullPage}
+					{@render children()}
+				{:else}
+					<AdminShell>
+						{@render children()}
+					</AdminShell>
+				{/if}
+			</TwoStepGate>
 		{/if}
 	</Tooltip.Provider>
 </QueryClientProvider>

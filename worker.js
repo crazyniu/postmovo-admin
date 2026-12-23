@@ -46,7 +46,8 @@ export async function validAccessToken(token, { team, audience }, fetcher = fetc
 
 /**
  * The request as the app's own page would send it. Only an Origin that is this console becomes the
- * app's; any other one stays, so the server's same-origin session check still refuses it.
+ * app's; any other one stays, so the server's same-origin session check still refuses it. The
+ * console names itself in a header, because browsers tie its passkeys to its own host.
  */
 export function serverRequest(request, appOrigin) {
   const url = new URL(request.url);
@@ -54,6 +55,7 @@ export function serverRequest(request, appOrigin) {
   if (headers.get("Origin") === url.origin) headers.set("Origin", appOrigin);
   headers.delete("Referer");
   headers.delete("Cf-Access-Jwt-Assertion");
+  headers.set("X-PostMovo-Console-Origin", url.origin);
   const target = new URL(url.pathname + url.search, appOrigin);
   return new Request(target, new Request(request, { headers, redirect: "manual" }));
 }

@@ -21,7 +21,8 @@
 		{ label: 'Platform apps', href: '/settings?section=provider-apps', icon: 'key' },
 		{ label: 'Themes', href: '/appearance', icon: 'appearance' },
 		{ label: 'Settings', href: '/settings', icon: 'settings' },
-		{ label: 'Audit log', href: '/audit', icon: 'history' }
+		{ label: 'Audit log', href: '/audit', icon: 'history' },
+		{ label: 'Security', href: '/security', icon: 'security' }
 	];
 
 	const current = $derived(page.url.pathname + page.url.search);
@@ -42,7 +43,7 @@
 	<Sidebar.Root collapsible="icon" variant="inset">
 		<Sidebar.Header class="p-3">
 			<div class="flex items-center gap-2 px-1">
-				<img src="/postmovo-mark.png" alt="" class="size-7 rounded-md" />
+				<img src="/assets/brand/postmovo-mark.png" alt="" class="size-7 rounded-md" />
 				<span class="text-sm font-semibold group-data-[collapsible=icon]:hidden">Admin</span>
 			</div>
 		</Sidebar.Header>
