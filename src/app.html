@@ -43,6 +43,19 @@
 				}
 			})();
 		</script>
+		<script>
+			// A page from before the last release asks for files that are gone. Load the new one, once.
+			addEventListener('unhandledrejection', (event) => {
+				if (!/dynamically imported module|module script/i.test(String(event.reason))) return;
+				try {
+					if (Date.now() - Number(sessionStorage.getItem('reloaded-for-release')) < 30000) return;
+					sessionStorage.setItem('reloaded-for-release', String(Date.now()));
+				} catch {
+					return;
+				}
+				location.reload();
+			});
+		</script>
 		%sveltekit.head%
 	</head>
 	<body>

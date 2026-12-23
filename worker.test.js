@@ -18,6 +18,15 @@ test("serves pages and forwards API requests, both closed to frames and search e
   ]);
 });
 
+test("answers 404 for a build file of an older version, not the page", async () => {
+  const page = { fetch: () => new Response("<!doctype html>", { headers: { "Content-Type": "text/html; charset=utf-8" } }) };
+  const env = { APP_ORIGIN: "https://app.test", SERVER: page, ASSETS: page };
+  const gone = await worker.fetch(new Request("https://admin.test/_app/immutable/nodes/0.old.js"), env);
+  expect(gone.status).toBe(404);
+  expect(gone.headers.get("Cache-Control")).toBe("no-store");
+  expect((await worker.fetch(new Request("https://admin.test/users"), env)).status).toBe(200);
+});
+
 test("sends an unencrypted request to https before anything reads it", async () => {
   const unreachable = { fetch: () => { throw new Error("reached"); } };
   const response = await worker.fetch(new Request("http://admin.test/login?next=%2Fusers"), { SERVER: unreachable, ASSETS: unreachable });

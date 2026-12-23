@@ -23,6 +23,17 @@ export function serverRequest(request, appOrigin) {
   return new Request(target, new Request(request, { headers, redirect: "manual" }));
 }
 
+/**
+ * A file of the build that is gone belongs to an older version of the page. Any other unknown
+ * address answers with the page itself, which a browser would refuse to run as a script.
+ */
+async function asset(request, pathname, env) {
+  const answer = await env.ASSETS.fetch(request);
+  const isPage = answer.headers.get("Content-Type")?.startsWith("text/html");
+  if (!pathname.startsWith("/_app/") || !isPage) return answer;
+  return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -33,7 +44,7 @@ export default {
     const { pathname } = url;
     const answer = FORWARDED.test(pathname)
       ? await env.SERVER.fetch(serverRequest(request, env.APP_ORIGIN))
-      : await env.ASSETS.fetch(request);
+      : await asset(request, pathname, env);
     const response = new Response(answer.body, answer);
     response.headers.set("X-Robots-Tag", "noindex, nofollow");
     response.headers.set("X-Frame-Options", "DENY");
