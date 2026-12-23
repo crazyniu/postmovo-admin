@@ -1,38 +1,31 @@
 <script lang="ts">
 	import { useClock } from '#lib/format.ts';
 	import Empty from '#lib/ui/empty.svelte';
+	import Event from '#lib/ui/event.svelte';
 	import Head from '#lib/ui/head.svelte';
 	import Pages from '#lib/ui/pages.svelte';
 	import Panel from '#lib/ui/panel.svelte';
-	import Table from '#lib/ui/table.svelte';
 	import Tabs from '#lib/ui/tabs.svelte';
 
 	let { data } = $props();
 	const clock = useClock();
-	const names: Record<string, string> = {
-		'signed-in': 'Signed in',
-		'signed-out': 'Signed out',
-		'sign-in-refused': 'Sign-in refused',
-		'plan-given': 'Plan changed',
-		'trial-extended': 'Trial changed',
-		'customer-signed-out': 'Customer signed out',
-		'password-changed': 'Password changed',
-		'passkey-added': 'Passkey added',
-		'passkey-removed': 'Passkey removed',
-		'authenticator-changed': 'Authenticator changed',
-		'recovery-codes-replaced': 'Recovery codes replaced',
-		'sessions-ended': 'Other sessions ended'
-	};
-</script>
 
-{#snippet details(event: (typeof data.events)[number])}
-	{#if event.target_id}
-		<a href="/customers/{event.target_id}" class="font-medium text-ink hover:underline">
-			{event.target}
-		</a>{event.detail ? ',' : ''}
-	{/if}
-	{event.detail}
-{/snippet}
+	/** The entries of one day stand together, newest day first. */
+	const days = $derived.by(() => {
+		const now = Date.now();
+		const near = new Map([
+			[clock.day(now), 'Today'],
+			[clock.day(now - 86_400_000), 'Yesterday']
+		]);
+		const found: { day: string; events: typeof data.events }[] = [];
+		for (const event of data.events) {
+			const day = near.get(clock.day(event.at)) ?? clock.day(event.at);
+			if (found.at(-1)?.day !== day) found.push({ day, events: [] });
+			found.at(-1)!.events.push(event);
+		}
+		return found;
+	});
+</script>
 
 <Head title="Activity" note="What was done in this console" />
 
@@ -48,40 +41,21 @@
 			]}
 		/>
 	</div>
-	{#if data.events.length}
-		<Table
-			label="Activity"
-			columns={[
-				{ label: 'When' },
-				{ label: 'What' },
-				{ label: 'Details', class: 'max-sm:hidden' },
-				{ label: 'Who', class: 'max-lg:hidden' },
-				{ label: 'From', class: 'max-md:hidden' }
-			]}
-		>
-			{#each data.events as event (event.id)}
-				<tr>
-					<td class="whitespace-nowrap text-ink-2 max-sm:align-top">{clock.moment(event.at)}</td>
-					<td
-						class="font-medium whitespace-nowrap max-sm:w-full {event.action === 'sign-in-refused'
-							? 'text-bad'
-							: ''}"
-					>
-						{names[event.action] ?? event.action}
-						<span class="block text-[0.8rem] font-normal whitespace-normal text-ink-3 sm:hidden">
-							{@render details(event)}
-						</span>
-					</td>
-					<td class="text-ink-2 max-sm:hidden">
-						{@render details(event)}
-					</td>
-					<td class="text-ink-2 max-lg:hidden">{event.admin_email || 'Unknown'}</td>
-					<td class="whitespace-nowrap text-ink-2 max-md:hidden">{event.ip} {event.country}</td>
-				</tr>
-			{/each}
-		</Table>
-		<Pages total={data.total} size={data.size} current={data.page} />
+	{#each days as group (group.day)}
+		<section>
+			<h2 class="border-y border-line bg-tint px-5 py-2 text-[0.8rem] font-medium text-ink-2">
+				{group.day}
+			</h2>
+			<ul class="py-1.5">
+				{#each group.events as entry (entry.id)}
+					<li class="transition-colors hover:bg-tint"><Event {entry} /></li>
+				{/each}
+			</ul>
+		</section>
 	{:else}
 		<Empty title="Nothing recorded yet" />
+	{/each}
+	{#if data.events.length}
+		<Pages total={data.total} size={data.size} current={data.page} />
 	{/if}
 </Panel>

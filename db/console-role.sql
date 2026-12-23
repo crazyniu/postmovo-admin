@@ -1,6 +1,7 @@
 -- The console's account in the business database. It reads the columns the pages show and
--- nothing else: no password hashes, no tokens, no post texts, no messages. It changes two
--- things: an organization's plan, and whether a sign-in session is still valid.
+-- nothing else: no password hashes, no tokens, no post texts, no messages. It changes three
+-- things: an organization's plan, whether an account is disabled, and whether a sign-in session
+-- is still valid.
 --
 -- Run it with scripts/grant-role.ts after a change. It can run again at any time.
 
@@ -8,7 +9,8 @@ revoke all on all tables in schema public from postmovo_console;
 grant usage on schema public to postmovo_console;
 
 grant select (id, email, username, display_name, avatar_url, is_admin, totp_enabled_at, passkey_enabled_at,
-  email_verified_at, created_at) on users to postmovo_console;
+  email_verified_at, created_at, disabled_at) on users to postmovo_console;
+grant update (disabled_at) on users to postmovo_console;
 grant select (user_id, last_login_at) on user_identities to postmovo_console;
 grant select (id, user_id, user_agent, ip_address, expires_at, last_used_at, revoked_at, created_at)
   on user_sessions to postmovo_console;

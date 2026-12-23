@@ -20,6 +20,8 @@
 	],
 	// The business database, through the account db/console-role.sql describes.
 	"hyperdrive": [{ "binding": "BUSINESS", "id": "e2aa73c5814242cb8cf63ca75a3ad998" }],
+	// Every five minutes src/cron.ts notes whether everything answers.
+	"triggers": { "crons": ["*/5 * * * *"] },
 	"observability": { "enabled": true },
 	"vars": {
 		"TIME_ZONE": "Asia/Taipei",

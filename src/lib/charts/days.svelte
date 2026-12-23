@@ -2,17 +2,22 @@
 	import { number } from '#lib/format.ts';
 	import { labelledDays, ticksFor } from './scale.ts';
 
-	/** How much happened on each day or in each hour. It fills its panel, at least `least` high. */
+	/**
+	 * How much happened on each day or in each hour, as columns; or how a total grew, as an area
+	 * under one line. It fills its panel, at least `least` high.
+	 */
 	let {
 		label,
 		days,
 		least = 224,
+		area = false,
 		series
 	}: {
 		label: string;
 		/** What stands under each value. */
 		days: string[];
 		least?: number;
+		area?: boolean;
 		series: { name: string; color: string; values: number[] }[];
 	} = $props();
 
@@ -62,6 +67,9 @@
 		const round = last ? Math.min(4, thick / 2, bottom - top) : 0;
 		return `M${left} ${bottom}V${top + round}q0-${round} ${round}-${round}h${thick - 2 * round}q${round} 0 ${round} ${round}V${bottom}z`;
 	}
+	const line = $derived(
+		area ? days.map((_, day) => `${centre(day)} ${y(series[0]!.values[day]!)}`).join('L') : ''
+	);
 	function point(event: PointerEvent & { currentTarget: SVGSVGElement }) {
 		const x = event.clientX - event.currentTarget.getBoundingClientRect().left - LEFT;
 		hovered = Math.min(days.length - 1, Math.max(0, Math.floor(x / band)));
@@ -105,7 +113,38 @@
 				{number(tick)}
 			</text>
 		{/each}
-		{#if hovered !== null}
+		{#if area}
+			<path
+				d="M{centre(0)} {y(0)}L{line}L{centre(days.length - 1)} {y(0)}z"
+				fill={series[0]!.color}
+				opacity="0.1"
+			/>
+			<path
+				d="M{line}"
+				fill="none"
+				stroke={series[0]!.color}
+				stroke-width="2"
+				stroke-linejoin="round"
+			/>
+			{const marked = $derived(hovered ?? days.length - 1)}
+			{#if hovered !== null}
+				<line
+					x1={centre(marked)}
+					x2={centre(marked)}
+					y1={TOP}
+					y2={y(0)}
+					stroke="var(--line-strong)"
+				/>
+			{/if}
+			<circle
+				cx={centre(marked)}
+				cy={y(series[0]!.values[marked]!)}
+				r="4.5"
+				fill={series[0]!.color}
+				stroke="var(--panel)"
+				stroke-width="2"
+			/>
+		{:else if hovered !== null}
 			<rect
 				x={LEFT + band * hovered}
 				y={TOP}
@@ -115,7 +154,7 @@
 				fill="var(--sunken)"
 			/>
 		{/if}
-		{#each days as day, index (day)}
+		{#each area ? [] : days as day, index (day)}
 			{const stack = $derived(parts(index))}
 			{#each stack as part, order (order)}
 				<path d={column(index, part, order === 0, order === stack.length - 1)} fill={part.color} />

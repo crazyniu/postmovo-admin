@@ -8,6 +8,7 @@
 		actions,
 		flush = false,
 		class: extra = '',
+		id,
 		children
 	}: {
 		title?: string;
@@ -18,11 +19,13 @@
 		/** Lets a table reach the panel's edges. */
 		flush?: boolean;
 		class?: string;
+		id?: string;
 		children: Snippet;
 	} = $props();
 </script>
 
 <section
+	{id}
 	class="flex min-w-0 flex-col overflow-clip rounded-2xl border border-line bg-panel {extra}"
 >
 	{#if title}

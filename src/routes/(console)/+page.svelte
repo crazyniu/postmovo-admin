@@ -1,8 +1,6 @@
 <script lang="ts">
-	import ArrowDownRight from '@lucide/svelte/icons/arrow-down-right';
-	import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
+	import Check from '@lucide/svelte/icons/check';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
-	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import Bars from '#lib/charts/bars.svelte';
 	import Chart from '#lib/charts/chart.svelte';
 	import Days from '#lib/charts/days.svelte';
@@ -16,24 +14,26 @@
 	import Panel from '#lib/ui/panel.svelte';
 	import Period from '#lib/ui/period.svelte';
 	import ResultBadge from '#lib/ui/result-badge.svelte';
+	import Stats from '#lib/ui/stats.svelte';
 
 	let { data } = $props();
 	const totals = $derived(data.totals);
 	const days = $derived(data.days.map(dayLabel));
 	const kept = $derived(data.period === 30 ? '' : `&days=${data.period}`);
 
-	const tiles = $derived([
+	const change = $derived(totals.delivered - totals.deliveredBefore);
+	const stats = $derived([
 		{
 			label: 'Customers',
 			value: short(totals.customers),
 			href: '/customers',
 			change: totals.new_now,
-			note: `new in ${data.period} days`
+			note: totals.new_now ? `new in ${data.period} days` : `None new in ${data.period} days`
 		},
 		{
 			label: 'Active this week',
 			value: short(totals.active),
-			href: '/customers?sort=active',
+			href: '/customers?state=active',
 			note: totals.customers ? `${percent(totals.active, totals.customers)} of customers` : ''
 		},
 		{
@@ -41,14 +41,14 @@
 			value: short(totals.channels),
 			href: '/channels',
 			change: totals.new_channels,
-			note: `new in ${data.period} days`
+			note: totals.new_channels ? `new in ${data.period} days` : `None new in ${data.period} days`
 		},
 		{
 			label: 'Posts delivered',
 			value: short(totals.delivered),
 			href: `/deliveries?result=published${kept}`,
-			change: totals.delivered - totals.deliveredBefore,
-			note: `from ${short(totals.deliveredBefore)}`
+			change,
+			note: change ? `from ${short(totals.deliveredBefore)}` : `in ${data.period} days`
 		},
 		{
 			label: 'Monthly revenue',
@@ -60,13 +60,15 @@
 		}
 	]);
 
-	const attention = $derived(
+	/** What can go wrong. What is wrong stands first; the rest says that it is well. */
+	const watched = $derived(
 		[
 			{
 				n: totals.failed,
 				one: 'post could not be delivered',
 				many: 'posts could not be delivered',
 				note: `in the last ${data.period} days`,
+				well: 'Every post was delivered',
 				href: `/deliveries?result=failed${kept}`
 			},
 			{
@@ -74,23 +76,26 @@
 				one: 'channel must be reconnected',
 				many: 'channels must be reconnected',
 				note: 'the sign-in at the network ended',
+				well: 'Every channel is signed in',
 				href: '/channels'
-			},
-			{
-				n: totals.stuck_jobs,
-				one: 'background job is late',
-				many: 'background jobs are late',
-				note: 'by more than ten minutes',
-				href: '/system'
 			},
 			{
 				n: totals.failed_jobs,
 				one: 'background job failed',
 				many: 'background jobs failed',
 				note: 'in the last 7 days',
+				well: 'No background job failed',
+				href: '/system'
+			},
+			{
+				n: totals.stuck_jobs,
+				one: 'background job is late',
+				many: 'background jobs are late',
+				note: 'by more than ten minutes',
+				well: 'Background jobs are on time',
 				href: '/system'
 			}
-		].filter((item) => item.n > 0)
+		].toSorted((a, b) => Number(b.n > 0) - Number(a.n > 0))
 	);
 	const all = $derived(totals.delivered + totals.failed);
 	const posts = $derived([
@@ -105,47 +110,7 @@
 
 <Head title="Overview"><Period /></Head>
 
-<div
-	class="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-line bg-line md:grid-cols-6 xl:grid-cols-5"
->
-	{#each tiles as tile, index (tile.label)}
-		<a
-			href={tile.href}
-			class="bg-panel px-4 py-[1.125rem] sm:px-5 transition-colors hover:bg-tint max-md:last:col-span-full xl:col-span-1 {index <
-			3
-				? 'md:col-span-2'
-				: 'md:col-span-3'}"
-		>
-			<p class="text-ink-2">{tile.label}</p>
-			<p class="mt-2 font-display text-[1.95rem] leading-none font-semibold tracking-[-0.03em]">
-				{tile.value}
-			</p>
-			<p class="mt-3 flex min-h-5 flex-wrap items-center gap-x-1.5 text-[0.8rem] text-ink-3">
-				{#if tile.change}
-					<span
-						class="inline-flex items-center font-medium tabular-nums {tile.change > 0
-							? 'text-good'
-							: 'text-bad'}"
-					>
-						{#if tile.change > 0}
-							<ArrowUpRight class="size-3.5" />
-						{:else}
-							<ArrowDownRight class="size-3.5" />
-						{/if}<span class="sr-only">{tile.change > 0 ? 'Up' : 'Down'}</span>
-						{number(Math.abs(tile.change))}
-					</span>
-				{/if}
-				{#if tile.label !== 'Posts delivered'}
-					{tile.change === 0 ? `None ${tile.note}` : tile.note}
-				{:else if tile.change}
-					{tile.note}
-				{:else}
-					in {data.period} days
-				{/if}
-			</p>
-		</a>
-	{/each}
-</div>
+<Stats {stats} />
 
 <div class="mt-5 grid gap-5 lg:grid-cols-6">
 	<Chart
@@ -160,13 +125,13 @@
 	</Chart>
 
 	<Panel title="Needs attention" flush class="lg:col-span-2">
-		{#if attention.length}
-			<ul class="pb-2">
-				{#each attention as item (item.many)}
-					<li>
-						<a href={item.href} class="{line} py-3">
+		<ul class="flex flex-1 flex-col justify-around pb-2.5">
+			{#each watched as item (item.many)}
+				<li>
+					<a href={item.href} class="{line} py-3">
+						{#if item.n}
 							<span
-								class="grid h-9 min-w-9 place-items-center rounded-lg bg-bad-wash px-2 font-display font-semibold text-bad tabular-nums"
+								class="grid h-10 min-w-10 place-items-center rounded-xl bg-bad-wash px-2 font-display text-base font-semibold text-bad tabular-nums"
 							>
 								{short(item.n)}
 							</span>
@@ -174,19 +139,17 @@
 								<span class="block font-medium">{item.n === 1 ? item.one : item.many}</span>
 								<span class="block text-[0.8rem] text-ink-3">{item.note}</span>
 							</span>
-							<ChevronRight class="size-4 shrink-0 text-ink-3" />
-						</a>
-					</li>
-				{/each}
-			</ul>
-		{:else}
-			<Empty
-				good
-				icon={CircleCheck}
-				title="Nothing to do"
-				note="Posts, channels and background jobs run as they should."
-			/>
-		{/if}
+						{:else}
+							<span class="grid size-10 place-items-center rounded-xl bg-good-wash text-good">
+								<Check class="size-4.5" />
+							</span>
+							<span class="min-w-0 flex-1 text-ink-2">{item.well}</span>
+						{/if}
+						<ChevronRight class="size-4 shrink-0 text-ink-3" />
+					</a>
+				</li>
+			{/each}
+		</ul>
 	</Panel>
 
 	<Chart

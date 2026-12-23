@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { business } from '../business.ts';
-import { daysOf, type Period } from '../period.ts';
+import { daysOf, fillDays, type Period } from '../period.ts';
 
 export const RESULTS = ['failed', 'published', 'publishing', 'scheduled'] as const;
 export type Result = (typeof RESULTS)[number];
@@ -16,6 +16,62 @@ export interface DeliveryQuery {
 	size: number;
 }
 
+/** What happened to every post of a period, for the charts above the list. */
+export async function loadResults(period: Period) {
+	const sql = await business();
+	const zone = env.TIME_ZONE;
+	const days = daysOf(period);
+	const from = sql`(${days[0]!}::date)::timestamp at time zone ${zone}`;
+	const at = sql`coalesce(p.actual_run_at, p.scheduled_at, r.updated_at)`;
+	const [rows, reasons] = await Promise.all([
+		sql<{ day: string; platform: string; status: Result; n: number }[]>`
+			select to_char(${at} at time zone ${zone}, 'YYYY-MM-DD') as day, r.platform, r.status, count(*)::int as n
+			from renditions r join publications p on p.id = r.publication_id
+			where r.status = any(${[...RESULTS]}::text[]) and ${at} >= ${from}
+			group by 1, 2, 3`,
+		sql<{ platform: string; reason: string; n: number; total: number }[]>`
+			select r.platform, coalesce(nullif(r.error_message, ''), nullif(r.error_code, ''), 'No reason given') as reason,
+				count(*)::int as n, (count(*) over ())::int as total
+			from renditions r join publications p on p.id = r.publication_id
+			where r.status = 'failed' and ${at} >= ${from}
+			group by 1, 2 order by 3 desc, 1 limit 5`
+	]);
+	const count = (status: Result, platform?: string) =>
+		rows
+			.filter((row) => row.status === status && (!platform || row.platform === platform))
+			.reduce((sum, row) => sum + row.n, 0);
+	return {
+		days,
+		delivered: fillDays(days, addUp(rows, 'published')),
+		failed: fillDays(days, addUp(rows, 'failed')),
+		totals: {
+			published: count('published'),
+			failed: count('failed'),
+			publishing: count('publishing'),
+			scheduled: count('scheduled')
+		},
+		networks: [...new Set(rows.map((row) => row.platform))]
+			.map((platform) => ({
+				platform,
+				delivered: count('published', platform),
+				failed: count('failed', platform)
+			}))
+			.filter((row) => row.delivered + row.failed > 0)
+			.sort((a, b) => b.delivered + b.failed - a.delivered - a.failed),
+		reasons: reasons.map(({ total: _, ...row }) => row),
+		reasonsTotal: reasons[0]?.total ?? 0
+	};
+}
+
+/** One row for every day with this result, whatever the network. */
+function addUp(rows: { day: string; status: string; n: number }[], status: Result) {
+	const byDay = new Map<string, number>();
+	for (const row of rows) {
+		if (row.status === status) byDay.set(row.day, (byDay.get(row.day) ?? 0) + row.n);
+	}
+	return [...byDay].map(([day, n]) => ({ day, n }));
+}
+
 export async function listDeliveries(query: DeliveryQuery) {
 	const sql = await business();
 	const zone = env.TIME_ZONE;
@@ -25,7 +81,7 @@ export async function listDeliveries(query: DeliveryQuery) {
 	const matches = query.search
 		? sql`(u.email::text ilike ${like} or w.name ilike ${like} or a.account_username ilike ${like})`
 		: sql`true`;
-	const [rows, counts, reasons] = await Promise.all([
+	const [rows, counts] = await Promise.all([
 		sql<
 			{
 				id: string;
@@ -64,18 +120,11 @@ export async function listDeliveries(query: DeliveryQuery) {
 			join workspaces w on w.id = p.workspace_id left join users u on u.id = p.created_by
 			left join social_accounts a on a.id = r.social_account_id
 			where r.status = any(${[...RESULTS]}::text[]) and ${at} >= ${from} and ${matches}
-			group by 1, 2`,
-		sql<{ platform: string; reason: string; n: number }[]>`
-			select r.platform, coalesce(nullif(r.error_message, ''), nullif(r.error_code, ''), 'No reason given') as reason,
-				count(*)::int as n
-			from renditions r join publications p on p.id = r.publication_id
-			where r.status = 'failed' and ${at} >= ${from}
-			group by 1, 2 order by 3 desc limit 5`
+			group by 1, 2`
 	]);
 	return {
 		deliveries: rows.map(({ total: _, ...row }) => row),
 		total: rows[0]?.total ?? 0,
-		counts: [...counts],
-		reasons: [...reasons]
+		counts: [...counts]
 	};
 }

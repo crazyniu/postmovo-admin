@@ -1,8 +1,13 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import Ban from '@lucide/svelte/icons/ban';
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
 	import ExternalLink from '@lucide/svelte/icons/external-link';
-	import { ago, device, money, number, useClock } from '#lib/format.ts';
+	import Smartphone from '@lucide/svelte/icons/monitor-smartphone';
+	import Chart from '#lib/charts/chart.svelte';
+	import Days from '#lib/charts/days.svelte';
+	import { ago, dayLabel, device, money, number, percent, short, useClock } from '#lib/format.ts';
+	import { networkName } from '#lib/networks.ts';
 	import { monthlyRevenue } from '#lib/plans.ts';
 	import Avatar from '#lib/ui/avatar.svelte';
 	import Badge from '#lib/ui/badge.svelte';
@@ -12,13 +17,13 @@
 	import Empty from '#lib/ui/empty.svelte';
 	import Field from '#lib/ui/field.svelte';
 	import Head from '#lib/ui/head.svelte';
-	import Network from '#lib/ui/network.svelte';
 	import Paged from '#lib/ui/paged.svelte';
 	import Pages from '#lib/ui/pages.svelte';
 	import Panel from '#lib/ui/panel.svelte';
 	import PlanBadge from '#lib/ui/plan-badge.svelte';
 	import ResultBadge from '#lib/ui/result-badge.svelte';
 	import Select from '#lib/ui/select.svelte';
+	import Stats from '#lib/ui/stats.svelte';
 	import Table from '#lib/ui/table.svelte';
 	import Toast from '#lib/ui/toast.svelte';
 
@@ -28,12 +33,12 @@
 	const name = $derived(user.display_name || user.email);
 
 	type Organization = (typeof data.organizations)[number];
-	let dialog = $state<'plan' | 'trial' | 'sign-out' | null>(null);
+	let dialog = $state<'plan' | 'trial' | 'sign-out' | 'access' | null>(null);
 	let chosen = $state<Organization | null>(null);
 	let plan = $state('free');
 	let channels = $state<number | string>(1);
 	let cycle = $state('monthly');
-	let days = $state<number | string>(14);
+	let trialDays = $state<number | string>(14);
 	let busy = $state(false);
 
 	function openPlan(organization: Organization) {
@@ -45,7 +50,7 @@
 	}
 	function openTrial(organization: Organization) {
 		chosen = organization;
-		days = 14;
+		trialDays = 14;
 		dialog = 'trial';
 	}
 	const send = () => {
@@ -56,17 +61,72 @@
 			dialog = null;
 		};
 	};
+
+	const sent = $derived(user.published + user.failed);
+	const live = $derived(data.channels.filter((channel) => channel.is_active));
+	const again = $derived(live.filter((channel) => channel.problem).length);
+	const networks = $derived(new Set(live.map((channel) => channel.platform)).size);
+	const stats = $derived([
+		{
+			label: 'Posts delivered',
+			value: short(user.published),
+			note: sent
+				? user.failed
+					? `${percent(user.published, sent)}, ${number(user.failed)} failed`
+					: 'None failed'
+				: 'Nothing sent yet'
+		},
+		{
+			label: 'Channels',
+			value: number(live.length),
+			note: again
+				? `${number(again)} must be reconnected`
+				: live.length
+					? `on ${number(networks)} ${networks === 1 ? 'network' : 'networks'}`
+					: 'None connected yet'
+		},
+		{
+			label: 'Workspaces',
+			value: number(data.workspaces.length),
+			note: data.workspaces[0]?.name ?? ''
+		},
+		{
+			label: 'Last active',
+			value: user.last_active_at ? ago(user.last_active_at) : 'Never',
+			note: `Joined ${clock.day(user.created_at)}`
+		}
+	]);
+	const days = $derived(data.days.map(dayLabel));
+	const posts = $derived([
+		{ name: 'Delivered', color: 'var(--chart-1)', values: data.delivered },
+		{ name: 'Failed', color: 'var(--chart-bad)', values: data.failed }
+	]);
+	const recent = $derived([...data.delivered, ...data.failed].reduce((all, n) => all + n, 0));
 	const facts = $derived([
-		{ label: 'Joined', value: clock.day(user.created_at) },
 		{ label: 'Email', value: user.email_verified_at ? 'Confirmed' : 'Not confirmed' },
 		{ label: 'Signs in with', value: user.google ? 'Google' : 'Email and password' },
 		{ label: 'Second step', value: user.second_step ? 'On' : 'Off' },
-		{ label: 'Posts delivered', value: number(user.published) },
-		{ label: 'Posts failed', value: number(user.failed) }
+		{ label: 'Customer since', value: clock.day(user.created_at) }
 	]);
+	/** What the customer pays, or why nothing. */
+	function price(organization: Organization): string {
+		if (organization.in_effect === 'trial') {
+			return `Ends ${clock.day(organization.trial_ends_at!)}`;
+		}
+		if (organization.through_paddle) {
+			const amount = monthlyRevenue(
+				organization.plan ?? '',
+				organization.channels ?? 0,
+				organization.billing_cycle ?? ''
+			);
+			const late = organization.subscription_status === 'past_due' ? ', payment overdue' : '';
+			return `${money(amount)} a month through Paddle${late}`;
+		}
+		return organization.in_effect === 'free' ? 'Pays nothing' : 'Given by you, not paid';
+	}
 </script>
 
-<Head title={name} note={user.display_name ? user.email : undefined}>
+<Head title={name}>
 	{#snippet lead()}
 		<Button
 			look="quiet"
@@ -77,202 +137,265 @@
 		>
 			<ChevronLeft class="size-5" />
 		</Button>
-		<Avatar {name} src={user.avatar_url} size={48} />
+		<Avatar {name} src={user.avatar_url} size={52} />
 	{/snippet}
-	<Button onclick={() => (dialog = 'sign-out')}>Sign out everywhere</Button>
+	{#snippet below()}
+		<span class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+			{#if user.display_name}<span class="truncate">{user.email}</span>{/if}
+			{#if data.organizations[0]}<PlanBadge plan={data.organizations[0].in_effect} />{/if}
+			{#if user.disabled_at}<Badge tone="bad">Disabled</Badge>{/if}
+			{#if !user.email_verified_at}<Badge tone="warn">Email not confirmed</Badge>{/if}
+		</span>
+	{/snippet}
+	{#if data.sessions.length}
+		<Button onclick={() => (dialog = 'sign-out')}>Sign out everywhere</Button>
+	{/if}
+	{#if !user.disabled_at}
+		<Button look="danger" onclick={() => (dialog = 'access')}>
+			<Ban class="size-4" />Disable account
+		</Button>
+	{/if}
 </Head>
 
 <Toast text={form?.done ?? form?.error ?? ''} bad={Boolean(form?.error)} of={form} />
 
-<dl
-	class="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-line bg-line sm:grid-cols-3 xl:grid-cols-6"
->
-	{#each facts as fact (fact.label)}
-		<div class="bg-panel px-5 py-4">
-			<dt class="text-[0.8rem] text-ink-3">{fact.label}</dt>
-			<dd class="mt-0.5 font-medium">{fact.value}</dd>
-		</div>
-	{/each}
-</dl>
+{#if user.disabled_at}
+	<div
+		class="mb-5 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl bg-bad-wash px-5 py-4 text-bad"
+	>
+		<Ban class="size-5 shrink-0" />
+		<p class="min-w-0 flex-1 basis-60">
+			<span class="font-medium">Disabled since {clock.moment(user.disabled_at)}.</span>
+			This customer cannot sign in and no post goes out. Nothing is deleted.
+		</p>
+		<form method="POST" action="?/enable" {@attach enhance(send)}>
+			<Button type="submit" {busy}>Enable account</Button>
+		</form>
+	</div>
+{/if}
+
+<Stats {stats} />
 
 <div class="mt-5 grid gap-5 lg:grid-cols-3">
-	<div class="min-w-0 space-y-5 lg:col-span-2">
-		<Panel title="Organizations and plans" flush>
-			<ul class="pb-1">
-				{#each data.organizations as organization (organization.id)}
-					<li class="border-t border-line px-5 py-4 first:border-t-0 first:pt-1">
-						<div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-							<div class="min-w-0 flex-1 basis-56">
-								<p class="flex items-center gap-2.5">
-									<span class="truncate font-medium">{organization.name}</span>
-									<PlanBadge plan={organization.in_effect} />
-								</p>
-								<p class="mt-1 text-[0.8rem] text-ink-3">
-									{#if organization.in_effect === 'trial'}
-										Ends {clock.day(organization.trial_ends_at!)}.
-									{:else if organization.through_paddle}
-										{money(
-											monthlyRevenue(
-												organization.plan ?? '',
-												organization.channels ?? 0,
-												organization.billing_cycle ?? ''
-											)
-										)}
-										a month through Paddle{organization.subscription_status === 'past_due'
-											? ', payment overdue'
-											: ''}.
-									{:else if organization.in_effect !== 'free'}
-										Given from this console, not paid.
-									{/if}
-									{number(organization.used_channels)}
-									{organization.used_channels === 1 ? 'channel' : 'channels'}
-									connected{organization.in_effect === 'essentials' ||
-									organization.in_effect === 'team'
-										? ` of ${number(organization.channels ?? 0)}`
-										: ''}, {number(organization.members)}
-									{organization.members === 1 ? 'person' : 'people'}, role: {organization.role}
-								</p>
-							</div>
-							{#if !organization.through_paddle}
-								<div class="flex gap-2">
-									{#if organization.in_effect === 'free' || organization.in_effect === 'trial'}
-										<Button onclick={() => openTrial(organization)}>
-											{organization.in_effect === 'trial' ? 'Extend trial' : 'Give a trial'}
-										</Button>
-									{/if}
-									<Button onclick={() => openPlan(organization)}>Change plan</Button>
-								</div>
+	<Chart
+		class="lg:col-span-2"
+		title="Posts by day"
+		figure={number(recent)}
+		note="sent in {data.days.length} days"
+		{days}
+		series={posts}
+	>
+		<Days label="Posts by day" {days} series={posts} />
+	</Chart>
+
+	<Panel title={data.organizations.length > 1 ? 'Plans' : 'Plan'} flush>
+		<ul class="flex flex-1 flex-col">
+			{#each data.organizations as organization (organization.id)}
+				{const own = $derived(
+					data.workspaces.filter((row) => row.organization_id === organization.id)
+				)}
+				{const full = $derived(
+					organization.limit !== null && organization.used_channels > organization.limit
+				)}
+				<li class="flex flex-1 flex-col border-t border-line px-5 py-4 first:border-t-0 first:pt-0">
+					<p class="flex items-center gap-2.5">
+						<span class="min-w-0 flex-1 truncate font-medium">{organization.name}</span>
+						<PlanBadge plan={organization.in_effect} />
+					</p>
+					<p class="mt-0.5 text-[0.8rem] text-ink-3">{price(organization)}</p>
+
+					<p class="mt-4 flex items-baseline justify-between gap-3">
+						<span class="text-ink-2">Channels</span>
+						<span class="tabular-nums">
+							<span class="font-medium">{number(organization.used_channels)}</span>
+							<span class="text-ink-3">
+								{organization.limit === null
+									? 'without a limit'
+									: `of ${number(organization.limit)}`}
+							</span>
+						</span>
+					</p>
+					{#if organization.limit !== null}
+						<span
+							class="mt-1.5 block h-2 overflow-hidden rounded-full bg-sunken"
+							aria-hidden="true"
+						>
+							<span
+								class="block h-full rounded-full {full
+									? 'bg-[var(--chart-3)]'
+									: 'bg-[var(--chart-1)]'}"
+								style="width: {Math.min(
+									100,
+									(organization.used_channels / organization.limit) * 100
+								)}%"
+							></span>
+						</span>
+						{#if full}
+							<p class="mt-1.5 text-[0.8rem] text-warn">
+								{number(organization.used_channels - organization.limit)} locked until the plan
+								covers them
+							</p>
+						{/if}
+					{/if}
+
+					<ul class="mt-4 space-y-1.5 text-[0.8rem]">
+						{#each own as workspace (workspace.id)}
+							<li class="flex justify-between gap-3">
+								<span class="truncate text-ink-2">{workspace.name}</span>
+								<span class="shrink-0 text-ink-3">
+									{number(workspace.channels)}
+									{workspace.channels === 1 ? 'channel' : 'channels'},
+									{number(workspace.members)}
+									{workspace.members === 1 ? 'person' : 'people'}
+								</span>
+							</li>
+						{/each}
+					</ul>
+
+					{#if organization.role !== 'owner'}
+						<p class="mt-4 text-[0.8rem] text-ink-3">Someone else owns this one.</p>
+					{:else if !organization.through_paddle}
+						<div class="mt-auto flex gap-2 pt-5">
+							<Button class="flex-1" onclick={() => openPlan(organization)}>Change plan</Button>
+							{#if organization.in_effect === 'free' || organization.in_effect === 'trial'}
+								<Button class="flex-1" onclick={() => openTrial(organization)}>
+									{organization.in_effect === 'trial' ? 'Extend trial' : 'Give a trial'}
+								</Button>
 							{/if}
 						</div>
-						{#if data.workspaces.some((row) => row.organization_id === organization.id)}
-							<ul class="mt-3 flex flex-wrap gap-2">
-								{#each
-									data.workspaces.filter(
-										(row) => row.organization_id === organization.id
-									) as workspace (workspace.id)
-								}
-									<li class="rounded-lg bg-sunken px-3 py-1.5 text-[0.8rem]">
-										<span class="font-medium">{workspace.name}</span>
-										<span class="text-ink-3">
-											{number(workspace.channels)}
-											{workspace.channels === 1 ? 'channel' : 'channels'}, {workspace.role}
-										</span>
-									</li>
-								{/each}
-							</ul>
-						{/if}
-					</li>
-				{:else}
-					<Empty title="No organization" note="This customer has not finished setting up." />
-				{/each}
-			</ul>
-		</Panel>
-
-		<Panel title="Latest posts" flush>
-			{#if data.posts.length}
-				<Table
-					label="Latest posts"
-					columns={[
-						{ label: 'Network' },
-						{ label: 'Result' },
-						{ label: 'Workspace', class: 'max-md:hidden' },
-						{ label: 'When', class: 'max-sm:hidden' },
-						{ label: 'Open', silent: true, class: 'max-sm:hidden' }
-					]}
-				>
-					{#each data.posts as post (post.id)}
-						<tr>
-							<td><Network network={post.platform} /></td>
-							<td>
-								<ResultBadge status={post.status} />
-								<span class="mt-1 block text-[0.8rem] text-ink-3 sm:hidden">
-									{clock.moment(post.at)}
-								</span>
-								{#if post.status !== 'published' && post.error_message}
-									<p class="mt-1 max-w-80 text-[0.8rem] text-ink-3">{post.error_message}</p>
-								{/if}
-							</td>
-							<td class="text-ink-2 max-md:hidden">{post.workspace}</td>
-							<td class="whitespace-nowrap text-ink-2 max-sm:hidden">{clock.moment(post.at)}</td>
-							<td class="text-end max-sm:hidden">
-								{#if post.external_url?.startsWith('https://')}
-									<a
-										href={post.external_url}
-										target="_blank"
-										rel="noreferrer"
-										class="-my-1 inline-flex rounded-md p-1.5 text-ink-3 hover:bg-sunken hover:text-ink"
-										aria-label="Open the post at the network"
-									>
-										<ExternalLink class="size-4" />
-									</a>
-								{/if}
-							</td>
-						</tr>
-					{/each}
-				</Table>
-				<Pages
-					small
-					name="posts"
-					total={data.postsTotal}
-					size={data.postsSize}
-					current={data.postsPage}
-				/>
+					{/if}
+				</li>
 			{:else}
-				<Empty title="No post yet" />
-			{/if}
-		</Panel>
-	</div>
+				<Empty title="No organization" note="This customer has not finished setting up." />
+			{/each}
+		</ul>
+	</Panel>
 
-	<div class="min-w-0 space-y-5">
-		<Panel title="Channels" flush>
-			{#if data.channels.length}
-				<Paged rows={data.channels} size={8}>
-					{#snippet children(rows)}
-						<ul class="pb-3">
-							{#each rows as channel (channel.id)}
-								<li class="flex items-center gap-3 px-5 py-2">
-									<Channel
-										network={channel.platform}
-										title={channel.account_username || 'No name'}
-										note={channel.workspace}
-										off={!channel.is_active}
-									/>
-									{#if !channel.is_active}
-										<Badge>Disconnected</Badge>
-									{:else if channel.problem}
-										<Badge tone="bad">Reconnect</Badge>
-									{/if}
-								</li>
-							{/each}
-						</ul>
-					{/snippet}
-				</Paged>
-			{:else}
-				<Empty title="No channel yet" />
-			{/if}
-		</Panel>
-		<Panel title="Signed in on" flush>
-			{#if data.sessions.length}
-				<Paged rows={data.sessions} size={5}>
+	<Panel title="Channels" flush class="lg:col-span-2">
+		{#if data.channels.length}
+			<Paged rows={data.channels} size={12}>
+				{#snippet children(rows)}
+					<ul class="grid gap-x-6 px-5 pb-4 {rows.length > 1 ? 'sm:grid-cols-2' : ''}">
+						{#each rows as channel (channel.id)}
+							<li class="flex items-center gap-3 py-2">
+								<Channel
+									network={channel.platform}
+									title={channel.account_username || 'No name'}
+									note="{networkName(channel.platform)}{data.workspaces.length > 1
+										? `, ${channel.workspace}`
+										: ''}"
+									off={!channel.is_active}
+								/>
+								{#if !channel.is_active}
+									<Badge>Disconnected</Badge>
+								{:else if channel.problem}
+									<Badge tone="warn">Reconnect</Badge>
+								{/if}
+							</li>
+						{/each}
+					</ul>
+				{/snippet}
+			</Paged>
+		{:else}
+			<Empty title="No channel yet" />
+		{/if}
+	</Panel>
+
+	<Panel title="Account">
+		<dl class="space-y-3">
+			{#each facts as fact (fact.label)}
+				<div class="flex justify-between gap-4">
+					<dt class="text-ink-3">{fact.label}</dt>
+					<dd class="text-end font-medium">{fact.value}</dd>
+				</div>
+			{/each}
+		</dl>
+		<h3 class="mt-5 border-t border-line pt-4 text-[0.85rem]">Signed in on</h3>
+		{#if data.sessions.length}
+			<div class="-mx-5 mt-1 -mb-5 flex flex-1 flex-col">
+				<Paged rows={data.sessions} size={3}>
 					{#snippet children(rows)}
 						<ul class="pb-3">
 							{#each rows as session (session.id)}
-								<li class="px-5 py-2">
-									<p class="font-medium">{device(session.user_agent)}</p>
-									<p class="text-[0.8rem] text-ink-3">
-										{session.ip_address || 'Unknown address'},
+								<li class="flex items-center gap-3 px-5 py-2">
+									<Smartphone class="size-4.5 shrink-0 text-ink-3" />
+									<span class="min-w-0 flex-1">
+										<span class="block truncate">{device(session.user_agent)}</span>
+										<span class="block truncate text-[0.8rem] text-ink-3">
+											{session.ip_address || 'Unknown address'}
+										</span>
+									</span>
+									<span class="shrink-0 text-[0.8rem] text-ink-3">
 										{ago(session.last_used_at ?? session.created_at)}
-									</p>
+									</span>
 								</li>
 							{/each}
 						</ul>
 					{/snippet}
 				</Paged>
-			{:else}
-				<Empty title="Not signed in" />
-			{/if}
-		</Panel>
-	</div>
+			</div>
+		{:else}
+			<p class="mt-2 text-ink-3">Not signed in anywhere</p>
+		{/if}
+	</Panel>
+
+	<Panel title="Latest posts" flush class="lg:col-span-3">
+		{#if data.posts.length}
+			<Table
+				label="Latest posts"
+				columns={[
+					{ label: 'Network' },
+					{ label: 'Result' },
+					{ label: 'When', class: 'max-sm:hidden' },
+					{ label: 'Open', silent: true, class: 'max-sm:hidden' }
+				]}
+			>
+				{#each data.posts as post (post.id)}
+					<tr>
+						<td class="sm:min-w-44">
+							<Channel
+								network={post.platform}
+								title={networkName(post.platform)}
+								note={post.workspace}
+							/>
+						</td>
+						<td class="sm:w-1/2">
+							<ResultBadge status={post.status} />
+							<span class="mt-1 block text-[0.8rem] text-ink-3 sm:hidden">
+								{clock.moment(post.at)}
+							</span>
+							{#if post.status !== 'published' && post.error_message}
+								<p class="mt-1.5 max-w-md text-[0.8rem] text-ink-2">{post.error_message}</p>
+							{/if}
+						</td>
+						<td class="whitespace-nowrap text-ink-2 max-sm:hidden">{clock.moment(post.at)}</td>
+						<td class="text-end max-sm:hidden">
+							{#if post.external_url?.startsWith('https://')}
+								<a
+									href={post.external_url}
+									target="_blank"
+									rel="noreferrer"
+									class="-my-1 inline-flex rounded-md p-1.5 text-ink-3 hover:bg-sunken hover:text-ink"
+									aria-label="Open the post at the network"
+								>
+									<ExternalLink class="size-4" />
+								</a>
+							{/if}
+						</td>
+					</tr>
+				{/each}
+			</Table>
+			<Pages
+				small
+				name="posts"
+				total={data.postsTotal}
+				size={data.postsSize}
+				current={data.postsPage}
+			/>
+		{:else}
+			<Empty title="No post yet" />
+		{/if}
+	</Panel>
 </div>
 
 <Dialog
@@ -326,7 +449,7 @@
 			min="1"
 			max="365"
 			required
-			bind:value={days}
+			bind:value={trialDays}
 		/>
 		<div class="flex justify-end gap-2 pt-2">
 			<Button onclick={() => (dialog = null)}>Cancel</Button>
@@ -345,5 +468,16 @@
 	<form method="POST" action="?/signOut" {@attach enhance(send)} class="flex justify-end gap-2">
 		<Button onclick={() => (dialog = null)}>Cancel</Button>
 		<Button look="danger" type="submit" {busy}>Sign out everywhere</Button>
+	</form>
+</Dialog>
+
+<Dialog
+	title="Disable this account"
+	note="{name} is signed out everywhere and cannot sign in, use the API or post. Scheduled posts do not go out. Nothing is deleted, and you can enable the account again."
+	bind:open={() => dialog === 'access', (open) => (dialog = open ? 'access' : null)}
+>
+	<form method="POST" action="?/disable" {@attach enhance(send)} class="flex justify-end gap-2">
+		<Button onclick={() => (dialog = null)}>Cancel</Button>
+		<Button look="danger" type="submit" {busy}>Disable account</Button>
 	</form>
 </Dialog>

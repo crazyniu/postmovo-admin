@@ -1,6 +1,7 @@
 import { describe, expect, mock, test } from 'bun:test';
 import { labelledDays, ticksFor } from '../src/lib/charts/scale.ts';
 import {
+	channelLimit,
 	isPaidThroughPaddle,
 	monthlyRevenue,
 	planInEffect,
@@ -36,6 +37,13 @@ describe('plans', () => {
 			planInEffect(row({ plan: 'essentials', trial_ends_at: '2026-12-24T00:00:00Z' }), now)
 		).toBe('essentials');
 		expect(planInEffect(row({ plan: null }), now)).toBe('free');
+	});
+	test('a trial has no channel limit, Free has three, a paid plan what was bought', () => {
+		const now = Date.parse('2026-12-23T00:00:00Z');
+		expect(channelLimit(row({ trial_ends_at: '2026-12-24T00:00:00Z' }), now)).toBeNull();
+		expect(channelLimit(row({ channels: 9 }), now)).toBe(3);
+		expect(channelLimit(row({ plan: 'team', channels: 9 }), now)).toBe(9);
+		expect(channelLimit(row({ plan: 'essentials', channels: 0 }), now)).toBe(1);
 	});
 	test('a plan that was given or cancelled brings no money', () => {
 		const paid = { plan: 'team', paddle_subscription_id: 'sub_1' };

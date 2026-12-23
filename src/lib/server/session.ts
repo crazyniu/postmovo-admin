@@ -126,6 +126,13 @@ export async function endSession(cookies: Cookies, session: Session): Promise<vo
 	cookies.delete(COOKIE, cookieOptions);
 }
 
+/** Ends every session but this one: after a change to how the admin signs in. */
+export async function endOtherSessions(adminId: string, session: Session): Promise<void> {
+	await env.STORE.prepare('delete from session where admin_id = ?1 and id <> ?2')
+		.bind(adminId, session.id)
+		.run();
+}
+
 export const isConfirmed = (session: Session): boolean =>
 	Date.now() - session.confirmedAt < CONFIRMED_FOR;
 

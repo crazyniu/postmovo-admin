@@ -23,7 +23,7 @@
 <Head title="Billing" />
 
 <div class="grid gap-5 lg:grid-cols-3">
-	<section class="on-night rounded-2xl bg-night p-6 text-night-ink lg:col-span-2">
+	<section class="on-night rounded-2xl bg-night p-6 ring-1 ring-line ring-inset text-night-ink lg:col-span-2">
 		<p class="text-night-ink-2">Monthly revenue</p>
 		<p class="mt-2 font-display text-5xl font-semibold tracking-[-0.04em]">{money(data.revenue)}</p>
 		<p class="mt-2 text-night-ink-2">
@@ -68,9 +68,9 @@
 					{ label: 'Organization' },
 					{ label: 'Plan' },
 					{ label: 'Paid by', class: 'max-md:hidden' },
-					{ label: 'Channels', end: true, class: 'max-md:hidden' },
+					{ label: 'Channels', end: true, class: 'max-xl:hidden' },
 					{ label: 'A month', end: true },
-					{ label: 'Next', class: 'max-sm:hidden md:ps-10!' }
+					{ label: 'Next', class: 'max-sm:hidden xl:ps-10!' }
 				]}
 			>
 				{#each data.organizations as row (row.id)}
@@ -79,14 +79,14 @@
 							{#if row.user_id}
 								<a
 									href="/customers/{row.user_id}"
-									class="block truncate sm:max-w-72 font-medium after:absolute after:inset-0"
+									class="block truncate sm:max-w-56 xl:max-w-72 font-medium after:absolute after:inset-0"
 								>
 									{row.name}
 								</a>
 							{:else}
-								<span class="block truncate sm:max-w-72 font-medium">{row.name}</span>
+								<span class="block truncate sm:max-w-56 xl:max-w-72 font-medium">{row.name}</span>
 							{/if}
-							<span class="block truncate sm:max-w-72 text-[0.8rem] text-ink-3">
+							<span class="block truncate sm:max-w-56 xl:max-w-72 text-[0.8rem] text-ink-3">
 								{row.email ?? 'No owner'}
 							</span>
 						</td>
@@ -106,13 +106,13 @@
 								</span>
 							{/if}
 						</td>
-						<td class="text-end tabular-nums max-md:hidden">
+						<td class="text-end tabular-nums max-xl:hidden">
 							{number(row.used_channels)}{row.in_effect === 'trial'
 								? ''
 								: ` of ${number(row.channels ?? 0)}`}
 						</td>
 						<td class="text-end tabular-nums">{row.paying ? money(row.revenue) : ''}</td>
-						<td class="whitespace-nowrap text-ink-2 max-sm:hidden md:ps-10!">
+						<td class="whitespace-nowrap text-ink-2 max-sm:hidden xl:ps-10!">
 							{#if row.in_effect === 'trial'}
 								Ends {clock.day(row.trial_ends_at!)}
 							{:else if row.ends_at}

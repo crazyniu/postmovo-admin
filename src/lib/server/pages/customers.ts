@@ -1,12 +1,27 @@
 import { error } from '@sveltejs/kit';
-import { isPaidThroughPaddle, planInEffect, type PlanId, type PlanRow } from '#lib/plans.ts';
+import { env } from 'cloudflare:workers';
+import {
+	channelLimit,
+	isPaidThroughPaddle,
+	planInEffect,
+	type PlanId,
+	type PlanRow
+} from '#lib/plans.ts';
 import { business, type Business } from '../business.ts';
+import { daysOf, fillDays } from '../period.ts';
 
 /** Posts on one page of a customer's own list. */
 export const POSTS = 8;
+/** Days in the chart of a customer's posts. */
+export const CHART_DAYS = 30;
+
+/** Groups of customers a list can show. */
+export const STATES = ['active', 'silent', 'disabled'] as const;
+export type CustomerState = (typeof STATES)[number];
 
 export interface CustomerQuery {
 	search: string;
+	state: CustomerState | '';
 	plan: PlanId | '';
 	sort: 'newest' | 'active' | 'posts';
 	page: number;
@@ -25,6 +40,46 @@ const planOf = (sql: Business) => sql`
 		where m.user_id = u.id and m.role = 'owner'
 	 ) ranked)`;
 
+const lastActive = (sql: Business) => sql`
+	(select max(coalesce(s.last_used_at, s.created_at)) from user_sessions s where s.user_id = u.id)`;
+
+/** Who belongs to a group: used the app this week, never sent a post, or was locked out. */
+const inState = (sql: Business, state: CustomerState) =>
+	({
+		active: sql`${lastActive(sql)} > now() - interval '7 days'`,
+		silent: sql`not exists (select 1 from publications p where p.created_by = u.id and p.status = 'published')`,
+		disabled: sql`u.disabled_at is not null`
+	})[state];
+
+/** The numbers above the list; they count everyone, whatever the list shows. */
+export async function countCustomers() {
+	const sql = await business();
+	const [row] = await sql<
+		{
+			everyone: number;
+			added: number;
+			active: number;
+			silent: number;
+			disabled: number;
+			above_free: number;
+			trial: number;
+		}[]
+	>`
+		select count(*)::int as everyone,
+			(count(*) filter (where created_at > now() - interval '30 days'))::int as added,
+			(count(*) filter (where active))::int as active,
+			(count(*) filter (where silent))::int as silent,
+			(count(*) filter (where disabled))::int as disabled,
+			(count(*) filter (where plan in ('team', 'essentials')))::int as above_free,
+			(count(*) filter (where plan = 'trial'))::int as trial
+		from (
+			select u.created_at, ${planOf(sql)} as plan, ${inState(sql, 'active')} as active,
+				${inState(sql, 'silent')} as silent, ${inState(sql, 'disabled')} as disabled
+			from users u
+		) people`;
+	return row!;
+}
+
 export async function listCustomers(query: CustomerQuery) {
 	const sql = await business();
 	const like = `%${query.search.replace(/[\\%_]/g, '\\$&')}%`;
@@ -34,6 +89,7 @@ export async function listCustomers(query: CustomerQuery) {
 				where m.user_id = u.id and w.name ilike ${like}))`
 		: sql`true`;
 	const onPlan = query.plan ? sql`${planOf(sql)} = ${query.plan}` : sql`true`;
+	const belongs = query.state ? inState(sql, query.state) : sql`true`;
 	const order = {
 		newest: sql`created_at desc`,
 		active: sql`last_active_at desc nulls last, created_at desc`,
@@ -47,31 +103,46 @@ export async function listCustomers(query: CustomerQuery) {
 			display_name: string;
 			avatar_url: string;
 			created_at: Date;
+			disabled_at: Date | null;
 			last_active_at: Date | null;
 			plan: PlanId;
 			channels: number;
+			networks: string | null;
 			posts: number;
 			total: number;
 		}[]
 	>`
 		select * from (
-			select u.id, u.email::text, u.display_name, u.avatar_url, u.created_at,
-				(select max(coalesce(s.last_used_at, s.created_at)) from user_sessions s where s.user_id = u.id) as last_active_at,
+			select u.id, u.email::text, u.display_name, u.avatar_url, u.created_at, u.disabled_at,
+				${lastActive(sql)} as last_active_at,
 				${planOf(sql)} as plan,
 				(select count(*) from social_accounts a join workspace_members m on m.workspace_id = a.workspace_id
 				  where m.user_id = u.id and a.is_active)::int as channels,
+				(select string_agg(distinct a.platform, ',') from social_accounts a
+				  join workspace_members m on m.workspace_id = a.workspace_id
+				  where m.user_id = u.id and a.is_active) as networks,
 				(select count(*) from publications p where p.created_by = u.id and p.status = 'published')::int as posts,
 				(count(*) over ())::int as total
-			from users u where ${matches} and ${onPlan}
+			from users u where ${matches} and ${onPlan} and ${belongs}
 		) customers
 		order by ${order}
 		limit ${query.size} offset ${(query.page - 1) * query.size}`;
-	return { customers: rows.map(({ total: _, ...row }) => row), total: rows[0]?.total ?? 0 };
+	return {
+		customers: rows.map(({ total: _, networks, ...row }) => ({
+			...row,
+			networks: networks?.split(',') ?? []
+		})),
+		total: rows[0]?.total ?? 0
+	};
 }
 
 export async function loadCustomer(id: string, postsPage: number) {
 	const sql = await business();
-	const [users, organizations, workspaces, channels, posts, sessions] = await Promise.all([
+	const zone = env.TIME_ZONE;
+	const days = daysOf(CHART_DAYS);
+	const from = sql`(${days[0]!}::date)::timestamp at time zone ${zone}`;
+	const at = sql`coalesce(p.actual_run_at, r.updated_at)`;
+	const [users, organizations, workspaces, channels, posts, sessions, results] = await Promise.all([
 		sql<
 			{
 				id: string;
@@ -80,17 +151,22 @@ export async function loadCustomer(id: string, postsPage: number) {
 				avatar_url: string;
 				email_verified_at: Date | null;
 				created_at: Date;
+				disabled_at: Date | null;
+				last_active_at: Date | null;
 				second_step: boolean;
 				google: boolean;
 				published: number;
 				failed: number;
 			}[]
 		>`
-			select u.id, u.email::text, u.display_name, u.avatar_url, u.email_verified_at, u.created_at,
+			select u.id, u.email::text, u.display_name, u.avatar_url, u.email_verified_at, u.created_at, u.disabled_at,
+				${lastActive(sql)} as last_active_at,
 				(u.totp_enabled_at is not null or u.passkey_enabled_at is not null) as second_step,
 				exists (select 1 from user_identities i where i.user_id = u.id) as google,
-				(select count(*) from publications p where p.created_by = u.id and p.status = 'published')::int as published,
-				(select count(*) from publications p where p.created_by = u.id and p.status = 'failed')::int as failed
+				(select count(*) from renditions r join publications p on p.id = r.publication_id
+				  where p.created_by = u.id and r.status = 'published')::int as published,
+				(select count(*) from renditions r join publications p on p.id = r.publication_id
+				  where p.created_by = u.id and r.status = 'failed')::int as failed
 			from users u where u.id = ${id}`,
 		sql<
 			(PlanRow & {
@@ -174,15 +250,29 @@ export async function loadCustomer(id: string, postsPage: number) {
 		>`
 			select id, user_agent, ip_address, last_used_at, created_at from user_sessions
 			where user_id = ${id} and revoked_at is null and expires_at > now()
-			order by coalesce(last_used_at, created_at) desc limit 200`
+			order by coalesce(last_used_at, created_at) desc limit 200`,
+		sql<{ day: string; status: string; n: number }[]>`
+			select to_char(${at} at time zone ${zone}, 'YYYY-MM-DD') as day, r.status, count(*)::int as n
+			from renditions r join publications p on p.id = r.publication_id
+			where p.created_by = ${id} and r.status in ('published', 'failed') and ${at} >= ${from}
+			group by 1, 2`
 	]);
+	const byDay = (status: string) =>
+		fillDays(
+			days,
+			results.filter((row) => row.status === status)
+		);
 	const user = users[0];
 	if (!user) error(404, 'This customer does not exist. Their account may have been deleted.');
 	return {
 		user,
+		days,
+		delivered: byDay('published'),
+		failed: byDay('failed'),
 		organizations: organizations.map((row) => ({
 			...row,
 			in_effect: planInEffect(row),
+			limit: channelLimit(row),
 			through_paddle: isPaidThroughPaddle(row)
 		})),
 		workspaces: [...workspaces],
@@ -252,4 +342,24 @@ export async function signOutCustomer(
 	const ended = await sql`
 		update user_sessions set revoked_at = now() where user_id = ${userId} and revoked_at is null`;
 	return { email: user.email, count: ended.count };
+}
+
+/**
+ * Locks a customer out of the app, or lets them in again. The app refuses every sign-in, API key
+ * and scheduled post of a disabled account; nothing is deleted.
+ */
+export async function setDisabled(
+	userId: string,
+	disabled: boolean
+): Promise<{ email: string } | null> {
+	const sql = await business();
+	return sql.begin(async (tx) => {
+		const [user] = await tx<{ email: string }[]>`
+			update users set disabled_at = ${disabled ? tx`now()` : null} where id = ${userId} returning email::text`;
+		if (!user) return null;
+		if (disabled) {
+			await tx`update user_sessions set revoked_at = now() where user_id = ${userId} and revoked_at is null`;
+		}
+		return user;
+	});
 }

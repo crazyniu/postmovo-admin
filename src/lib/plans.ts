@@ -59,6 +59,16 @@ export function planInEffect(row: PlanRow, now = Date.now()): PlanId {
 	return 'free';
 }
 
+/** Channels the Free plan connects. */
+const FREE_CHANNELS = 3;
+
+/** How many channels an organization may connect now, or null while its trial sets no limit. */
+export function channelLimit(row: PlanRow, now = Date.now()): number | null {
+	const plan = planInEffect(row, now);
+	if (plan === 'trial') return null;
+	return plan === 'free' ? FREE_CHANNELS : Math.max(row.channels ?? 0, 1);
+}
+
 /** Whether Paddle collects for this plan. Otherwise a paid plan was given from here. */
 export const isPaidThroughPaddle = (row: PlanRow): boolean =>
 	Boolean(row.paddle_subscription_id) && LIVE.includes(row.subscription_status ?? '');

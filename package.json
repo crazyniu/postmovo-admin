@@ -5,7 +5,7 @@
 	"type": "module",
 	"scripts": {
 		"dev": "vite dev --host 127.0.0.1 --port 4330",
-		"build": "vite build",
+		"build": "vite build && bun scripts/add-schedule.ts",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"test": "bun test tests",
 		"format": "oxfmt",

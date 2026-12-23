@@ -1,4 +1,4 @@
-import { listDeliveries, RESULTS } from '#lib/server/pages/deliveries.ts';
+import { listDeliveries, loadResults, RESULTS } from '#lib/server/pages/deliveries.ts';
 import { leaveEmptyPage, pageNumber, pageSize } from '#lib/server/page-number.ts';
 import { periodOf } from '#lib/server/period.ts';
 
@@ -11,7 +11,7 @@ export async function load({ url }) {
 		page: pageNumber(url),
 		size: pageSize(url)
 	};
-	const list = await listDeliveries(query);
+	const [list, results] = await Promise.all([listDeliveries(query), loadResults(query.period)]);
 	leaveEmptyPage(url, list.deliveries);
-	return { query, ...list };
+	return { query, ...list, results };
 }

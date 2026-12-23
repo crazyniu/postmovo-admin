@@ -1,4 +1,4 @@
-import { fail, type Actions } from '@sveltejs/kit';
+import { fail, type Actions, type RequestEvent } from '@sveltejs/kit';
 import { PLAN_NAMES } from '#lib/plans.ts';
 import { record } from '#lib/server/events.ts';
 import {
@@ -6,6 +6,7 @@ import {
 	givePlan,
 	loadCustomer,
 	POSTS,
+	setDisabled,
 	signOutCustomer,
 	type PlanChange
 } from '#lib/server/pages/customers.ts';
@@ -25,6 +26,21 @@ function planChange(form: FormData): PlanChange | null {
 	if (plan !== 'free' && plan !== 'essentials' && plan !== 'team') return null;
 	if (!Number.isInteger(channels) || channels < 0 || channels > 1000) return null;
 	return { plan, channels, cycle: form.get('cycle') === 'yearly' ? 'yearly' : 'monthly' };
+}
+
+async function changeAccess(event: RequestEvent, disabled: boolean) {
+	const user = await setDisabled(event.params.id ?? '', disabled);
+	if (!user) return fail(404, { error: 'This customer does not exist any more.' });
+	await record(event.locals.admin, visitorOf(event), {
+		action: disabled ? 'customer-disabled' : 'customer-enabled',
+		target: user.email,
+		targetId: event.params.id ?? ''
+	});
+	return {
+		done: disabled
+			? 'The account is disabled and signed out everywhere.'
+			: 'The account is enabled. The customer can sign in again.'
+	};
 }
 
 export const actions: Actions = {
@@ -68,6 +84,9 @@ export const actions: Actions = {
 		});
 		return { done: `The trial of ${organization.name} runs for ${length} from now.` };
 	},
+
+	disable: (event) => changeAccess(event, true),
+	enable: (event) => changeAccess(event, false),
 
 	signOut: async (event) => {
 		const ended = await signOutCustomer(event.params.id ?? '');

@@ -9,6 +9,7 @@ import { record } from '#lib/server/events.ts';
 import { hashPassword, MIN_PASSWORD } from '#lib/server/password.ts';
 import {
 	confirmSession,
+	endOtherSessions,
 	isConfirmed,
 	visitorOf,
 	type Admin,
@@ -62,17 +63,10 @@ export const actions: Actions = {
 		if (password.length < MIN_PASSWORD || password.length > 1000) {
 			return fail(400, { error: `The password needs at least ${MIN_PASSWORD} characters.` });
 		}
-		await env.STORE.batch([
-			env.STORE.prepare('update admin set password_hash = ?1, updated_at = ?2 where id = ?3').bind(
-				await hashPassword(password),
-				Date.now(),
-				admin.id
-			),
-			env.STORE.prepare('delete from session where admin_id = ?1 and id <> ?2').bind(
-				admin.id,
-				session.id
-			)
-		]);
+		await env.STORE.prepare('update admin set password_hash = ?1, updated_at = ?2 where id = ?3')
+			.bind(await hashPassword(password), Date.now(), admin.id)
+			.run();
+		await endOtherSessions(admin.id, session);
 		await record(admin, visitorOf(event), { action: 'password-changed' });
 		return { done: 'Your password is changed. Other sessions are signed out.' };
 	}),
@@ -91,7 +85,7 @@ export const actions: Actions = {
 		};
 	}),
 
-	saveAuthenticator: whenConfirmed(async (event, admin) => {
+	saveAuthenticator: whenConfirmed(async (event, admin, session) => {
 		const form = await event.request.formData();
 		const code = String(form.get('code') ?? '').replace(/\s/g, '');
 		const ceremony = await readCeremony(event.cookies, 'authenticator-new');
@@ -108,9 +102,11 @@ export const actions: Actions = {
 			.bind(ceremony.challenge, step, Date.now(), admin.id)
 			.run();
 		await endCeremony(event.cookies, 'authenticator-new');
+		// One that began with the password alone must not outlive the second step.
+		await endOtherSessions(admin.id, session);
 		await record(admin, visitorOf(event), { action: 'authenticator-changed' });
 		return {
-			done: 'Your authenticator app is set up. Older entries for this console stop working.'
+			done: 'Your authenticator app is set up. Older entries stop working and other sessions are signed out.'
 		};
 	}),
 
@@ -136,9 +132,7 @@ export const actions: Actions = {
 	}),
 
 	endSessions: whenConfirmed(async (event, admin, session) => {
-		await env.STORE.prepare('delete from session where admin_id = ?1 and id <> ?2')
-			.bind(admin.id, session.id)
-			.run();
+		await endOtherSessions(admin.id, session);
 		await record(admin, visitorOf(event), { action: 'sessions-ended' });
 		return { done: 'Every other session is signed out.' };
 	})

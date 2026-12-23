@@ -1,9 +1,14 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import ExternalLink from '@lucide/svelte/icons/external-link';
 	import { address } from '#lib/address.ts';
-	import { ago, number, useClock } from '#lib/format.ts';
+	import Chart from '#lib/charts/chart.svelte';
+	import Days from '#lib/charts/days.svelte';
+	import Outcome from '#lib/charts/outcome.svelte';
+	import Ring from '#lib/charts/ring.svelte';
+	import { ago, dayLabel, number, percent, useClock } from '#lib/format.ts';
 	import { networkName } from '#lib/networks.ts';
 	import Channel from '#lib/ui/channel.svelte';
 	import Empty from '#lib/ui/empty.svelte';
@@ -26,37 +31,136 @@
 			.filter((row) => !data.query.network || row.platform === data.query.network)
 			.reduce((sum, row) => sum + row.n, 0);
 	const networks = $derived([...new Set(data.counts.map((row) => row.platform))].sort());
-
-	const most = $derived(Math.max(1, ...data.reasons.map((reason) => reason.n)));
 	const narrowed = $derived(Boolean(data.query.search || data.query.network));
+
+	const totals = $derived(data.results.totals);
+	const finished = $derived(totals.published + totals.failed);
+	const show = (result: string, network = '') =>
+		`${address(page.url, { result, network, search: null, page: null })}#list`;
+	const parts = $derived([
+		{
+			name: 'Delivered',
+			color: 'var(--chart-1)',
+			value: totals.published,
+			href: show('published')
+		},
+		{ name: 'Failed', color: 'var(--chart-bad)', value: totals.failed, href: show('failed') },
+		{ name: 'Waiting', color: 'var(--chart-3)', value: totals.publishing, href: show('publishing') }
+	]);
+	const days = $derived(data.results.days.map(dayLabel));
+	const posts = $derived([
+		{ name: 'Delivered', color: 'var(--chart-1)', values: data.results.delivered },
+		{ name: 'Failed', color: 'var(--chart-bad)', values: data.results.failed }
+	]);
+	const longest = $derived(
+		Math.max(0, ...data.results.networks.map((row) => row.delivered + row.failed))
+	);
 </script>
 
 <Head title="Deliveries" note="Every post on its way to a network"><Period /></Head>
 
-{#if data.reasons.length}
-	<Panel title="Why posts failed" class="mb-5" flush>
-		<ul class="pb-3">
-			{#each data.reasons as reason (reason.platform + reason.reason)}
-				<li
-					class="grid grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-x-3 px-5 py-2 sm:grid-cols-[1rem_minmax(0,1fr)_12rem_2rem]"
-				>
-					<Network network={reason.platform} name={false} />
-					<span class="text-ink-2">{reason.reason}</span>
-					<span class="h-1.5 rounded-full bg-sunken max-sm:hidden" aria-hidden="true">
-						<span
-							class="block h-full rounded-full bg-[var(--chart-bad)]"
-							style="width: {(reason.n / most) * 100}%"
-						></span>
-					</span>
-					<span class="text-end font-medium tabular-nums">{number(reason.n)}</span>
-				</li>
-			{/each}
-		</ul>
+<div class="grid gap-5 lg:grid-cols-6">
+	<Panel title="Delivery rate" class="lg:col-span-2">
+		<Ring
+			label="Delivery rate"
+			figure={finished ? percent(totals.published, finished) : '0'}
+			note={finished ? 'delivered' : 'posts so far'}
+			{parts}
+		/>
+		<p class="mt-3 border-t border-line pt-3 text-ink-3">
+			{#if totals.scheduled}
+				<a href={show('scheduled')} class="font-medium text-ink-2 hover:underline">
+					{number(totals.scheduled)}
+					{totals.scheduled === 1 ? 'post' : 'posts'}
+				</a>
+				scheduled for later
+			{:else}
+				Nothing is scheduled for later
+			{/if}
+		</p>
 	</Panel>
-{/if}
+	<Chart
+		class="lg:col-span-4"
+		title="Posts by day"
+		figure={number(finished)}
+		note="sent in {data.query.period} days"
+		{days}
+		series={posts}
+	>
+		<Days label="Posts by day" least={240} {days} series={posts} />
+	</Chart>
 
-<Panel flush>
-	<div class="space-y-3 px-5 py-4">
+	<Panel title="By network" class="lg:col-span-4">
+		{#if data.results.networks.length}
+			<ul class="grid gap-x-10 gap-y-1 {data.results.networks.length > 3 ? 'sm:grid-cols-2' : ''}">
+				{#each data.results.networks as row (row.platform)}
+					<li>
+						<a
+							href={show('', row.platform)}
+							data-sveltekit-reset="false"
+							class="-mx-2 block rounded-lg px-2 py-2 transition-colors hover:bg-tint"
+						>
+							<span class="mb-1.5 flex items-center gap-3">
+								<span class="min-w-0 flex-1 font-medium">
+									<Network network={row.platform} />
+								</span>
+								{#if row.failed}
+									<span class="text-[0.8rem] text-bad tabular-nums">
+										{number(row.failed)} failed
+									</span>
+								{/if}
+								<span class="text-ink-2 tabular-nums">{number(row.delivered)}</span>
+							</span>
+							<Outcome good={row.delivered} bad={row.failed} {longest} />
+						</a>
+					</li>
+				{/each}
+			</ul>
+		{:else}
+			<Empty title="No post in this period" />
+		{/if}
+	</Panel>
+	<Panel
+		title="Why posts failed"
+		note={
+			data.results.reasonsTotal > 5
+				? `The 5 most frequent of ${number(data.results.reasonsTotal)} reasons`
+				: undefined
+		}
+		class="lg:col-span-2"
+	>
+		{#if data.results.reasons.length}
+			<ul class="space-y-1">
+				{#each data.results.reasons as reason (reason.platform + reason.reason)}
+					<li>
+						<a
+							href={show('failed', reason.platform)}
+							data-sveltekit-reset="false"
+							class="-mx-2 flex items-start gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-tint"
+						>
+							<span
+								class="grid h-8 min-w-8 place-items-center rounded-lg bg-bad-wash px-2 font-display font-semibold text-bad tabular-nums"
+							>
+								{number(reason.n)}
+							</span>
+							<span class="min-w-0 flex-1">
+								<span class="line-clamp-2 text-pretty">{reason.reason}</span>
+								<span class="mt-0.5 block text-[0.8rem] text-ink-3">
+									{networkName(reason.platform)}
+								</span>
+							</span>
+						</a>
+					</li>
+				{/each}
+			</ul>
+		{:else}
+			<Empty good icon={CircleCheck} title="No post failed" />
+		{/if}
+	</Panel>
+</div>
+
+<Panel flush class="mt-5 scroll-mt-20 lg:scroll-mt-5" id="list">
+	<div class="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
 		<Tabs
 			label="Result"
 			name="result"
@@ -72,7 +176,7 @@
 				{ value: 'scheduled', label: 'Scheduled', count: count('scheduled') }
 			]}
 		/>
-		<div class="flex flex-wrap items-center gap-2">
+		<div class="flex flex-wrap items-center gap-2 max-sm:w-full">
 			<Search
 				label="Search deliveries"
 				placeholder="Email, workspace or channel"
@@ -106,14 +210,14 @@
 		>
 			{#each data.deliveries as row (row.id)}
 				<tr>
-					<td class="max-w-40 sm:max-w-56 sm:min-w-44">
+					<td class="max-w-40 lg:max-w-56 xl:min-w-44">
 						<Channel
 							network={row.platform}
 							title={row.account_username || 'Channel removed'}
 							note={networkName(row.platform)}
 						/>
 					</td>
-					<td class="max-sm:w-full sm:min-w-64">
+					<td class="max-sm:w-full xl:min-w-64">
 						<ResultBadge status={row.status} />
 						<span class="mt-1 block text-[0.8rem] text-ink-3 sm:hidden">
 							{clock.moment(row.at)}

@@ -10,6 +10,7 @@
 	import Badge from '#lib/ui/badge.svelte';
 	import Button from '#lib/ui/button.svelte';
 	import Dialog from '#lib/ui/dialog.svelte';
+	import Event from '#lib/ui/event.svelte';
 	import Field from '#lib/ui/field.svelte';
 	import Head from '#lib/ui/head.svelte';
 	import Notice from '#lib/ui/notice.svelte';
@@ -63,7 +64,7 @@
 			await addPasskey('/account/passkey', passkeyName);
 			open = null;
 			passkeyName = '';
-			notice = 'The passkey is saved. You can sign in with it now.';
+			notice = 'The passkey is saved. Other sessions are signed out.';
 			await refreshAll();
 		} catch (error) {
 			problem = error instanceof Error ? error.message : 'The passkey was not saved.';
@@ -178,35 +179,45 @@
 		</ul>
 	</Panel>
 
-	<Panel title="Signed in on" flush>
-		{#snippet actions()}
-			{#if data.sessions.length > 1}
-				<Button onclick={() => begin('sessions')}>End the others</Button>
-			{/if}
-		{/snippet}
-		<Paged rows={data.sessions} size={6}>
-			{#snippet children(rows)}
-				<ul class="pb-2">
-					{#each rows as session (session.id)}
-						<li class="flex items-center gap-3 border-t border-line px-5 py-3 first:border-t-0">
-							<div class="min-w-0 flex-1">
-								<p class="font-medium">{device(session.user_agent)}</p>
-								<p class="text-[0.8rem] text-ink-3">
-									{[session.ip, session.country].filter(Boolean).join(' ')}, since
-									{clock.moment(session.created_at)}
-								</p>
-							</div>
-							{#if session.current}
-								<Badge tone="good">This one</Badge>
-							{:else}
-								<span class="text-[0.8rem] text-ink-3">{ago(session.last_seen_at)}</span>
-							{/if}
-						</li>
-					{/each}
-				</ul>
+	<div class="grid min-w-0 gap-5">
+		<Panel title="Signed in on" flush>
+			{#snippet actions()}
+				{#if data.sessions.length > 1}
+					<Button onclick={() => begin('sessions')}>End the others</Button>
+				{/if}
 			{/snippet}
-		</Paged>
-	</Panel>
+			<Paged rows={data.sessions} size={4}>
+				{#snippet children(rows)}
+					<ul class="pb-2">
+						{#each rows as session (session.id)}
+							<li class="flex items-center gap-3 border-t border-line px-5 py-3 first:border-t-0">
+								<div class="min-w-0 flex-1">
+									<p class="font-medium">{device(session.user_agent)}</p>
+									<p class="text-[0.8rem] text-ink-3">
+										{[session.ip, session.country].filter(Boolean).join(' ')}, since
+										{clock.moment(session.created_at)}
+									</p>
+								</div>
+								{#if session.current}
+									<Badge tone="good">This one</Badge>
+								{:else}
+									<span class="text-[0.8rem] text-ink-3">{ago(session.last_seen_at)}</span>
+								{/if}
+							</li>
+						{/each}
+					</ul>
+				{/snippet}
+			</Paged>
+		</Panel>
+
+		<Panel title="Latest sign-ins" more="/activity?kind=sign-ins" flush>
+			<ul class="pb-2">
+				{#each data.signIns as entry (entry.id)}
+					<li><Event {entry} own /></li>
+				{/each}
+			</ul>
+		</Panel>
+	</div>
 </div>
 
 <Dialog
@@ -247,7 +258,7 @@
 
 <Dialog
 	title="Add a passkey"
-	note="Your browser asks where to keep it."
+	note="Your browser asks where to keep it. Every other session is signed out."
 	bind:open={bind('passkey').get, bind('passkey').set}
 >
 	<form onsubmit={savePasskey} class="space-y-4">

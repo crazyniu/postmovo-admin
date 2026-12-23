@@ -53,6 +53,8 @@ export interface Clock {
 	day(value: Date | string | number): string;
 	/** 23 Dec, 20:43 */
 	moment(value: Date | string | number): string;
+	/** 20:43 */
+	time(value: Date | string | number): string;
 }
 
 const CLOCK = Symbol('clock');
@@ -72,9 +74,11 @@ export function provideClock(timeZone: string): Clock {
 		hour: '2-digit',
 		minute: '2-digit'
 	});
+	const time = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit' });
 	return setContext<Clock>(CLOCK, {
 		day: (value) => day.format(new Date(value)),
-		moment: (value) => moment.format(new Date(value))
+		moment: (value) => moment.format(new Date(value)),
+		time: (value) => time.format(new Date(value))
 	});
 }
 

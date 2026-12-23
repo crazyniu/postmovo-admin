@@ -100,6 +100,26 @@ const FAULTS: Record<string, string[]> = {
 	]
 };
 
+/** FEW=1 makes a console in its first week: three customers, one of them with many channels. */
+const FEW = Boolean(process.env.FEW);
+const CUSTOMERS = FEW ? 3 : 164;
+const EVERY = [
+	'bluesky',
+	'discord',
+	'dribbble',
+	'facebook',
+	'instagram',
+	'kick',
+	'mastodon',
+	'pinterest',
+	'telegram',
+	'threads',
+	'tiktok',
+	'tumblr',
+	'twitch',
+	'youtube'
+];
+
 const rows = {
 	users: [],
 	identities: [],
@@ -114,10 +134,10 @@ const rows = {
 	renditions: [],
 	jobs: []
 } as Record<string, Record<string, unknown>[]>;
-for (let index = 0; index < 164; index++) {
+for (let index = 0; index < CUSTOMERS; index++) {
 	const first = pick(FIRST);
 	const last = pick(LAST);
-	const joined = random() ** 1.5 * 170;
+	const joined = FEW ? 1 + random() * 8 : random() ** 1.5 * 170;
 	const user = `user-${index}`;
 	const name = `${first} ${last}`;
 	rows.users!.push({
@@ -126,6 +146,7 @@ for (let index = 0; index < 164; index++) {
 		display_name: random() < 0.9 ? name : '',
 		email_verified_at: random() < 0.93 ? at(joined) : null,
 		totp_enabled_at: random() < 0.2 ? at(joined / 2) : null,
+		disabled_at: !FEW && index % 41 === 7 ? at(joined / 3) : null,
 		created_at: at(joined)
 	});
 	if (random() < 0.6) rows.identities!.push({ id: `identity-${index}`, user_id: user });
@@ -186,9 +207,9 @@ for (let index = 0; index < 164; index++) {
 		created_at: at(joined)
 	});
 	rows.workspaceMembers!.push({ workspace_id: workspace, user_id: user, role: 'admin' });
-	const channels = Math.floor(random() * 5);
+	const channels = FEW && index === 0 ? EVERY.length : Math.floor(random() * 5);
 	for (let channel = 0; channel < channels; channel++) {
-		const platform = pick(NETWORKS);
+		const platform = channels === EVERY.length ? EVERY[channel]! : pick(NETWORKS);
 		const id = `account-${index}-${channel}`;
 		const broken = random() < 0.03;
 		rows.accounts!.push({

@@ -9,11 +9,11 @@ database, where the console has an account that reads a fixed list of columns.
 | Page         | What it is for                                                                           |
 | ------------ | ---------------------------------------------------------------------------------------- |
 | Overview     | Customers, posts, channels and revenue at a glance, with charts and what needs attention |
-| Customers    | Find a customer, change a plan, give or extend a trial, sign them out everywhere         |
+| Customers    | Find a customer, change a plan, give a trial, disable the account, sign them out         |
 | Billing      | Monthly revenue, paying customers, overdue payments, trials that end soon                |
-| Deliveries   | Every post on its way to a network, why posts failed                                     |
-| Channels     | Networks by use and success, channels whose sign-in ended                                |
-| System       | Whether the app, website and docs answer, background jobs, the database                  |
+| Deliveries   | Delivery rate, posts by day and network, why posts failed, every post                    |
+| Channels     | How every network does, growth, channels whose sign-in ended                             |
+| System       | Uptime of the app, website, docs, jobs and database, and how the jobs run                |
 | Activity     | What was done in this console, and every sign-in                                         |
 | Your sign-in | Passkeys, password, authenticator app, recovery codes, sessions                          |
 
@@ -31,11 +31,16 @@ and are not shown here.
 - `STORE` (D1, `migrations/`) holds what belongs to the console: admins, passkeys, recovery codes,
   sessions, failed tries, activity.
 - `BUSINESS` (Hyperdrive) is the app's PostgreSQL. `db/console-role.sql` lists what its account
-  may read: no password hashes, no tokens, no post texts, no messages. It can change two things,
-  an organization's plan and whether a session is still valid. A page that needs another column
-  needs a grant there first, applied with `scripts/grant-role.ts`.
+  may read: no password hashes, no tokens, no post texts, no messages. It can change three things:
+  an organization's plan, whether an account is disabled, and whether a session is still valid. A
+  page that needs another column needs a grant there first, applied with `scripts/grant-role.ts`.
+- Disabling an account sets `users.disabled_at`; the app itself then refuses sign-in, API keys and
+  posts. Nothing is deleted.
+- Every five minutes `src/cron.ts` asks everything in `WATCHED`, the jobs and the database and
+  keeps the answers for 30 days in `health` (D1). `scripts/add-schedule.ts` adds that handler to
+  the Worker after the build, because SvelteKit's own only answers requests.
 - Signing in takes a passkey, or the password and a second step. Changes to the sign-in ask again
-  after 15 minutes. Without a second step only "Your sign-in" opens.
+  after 15 minutes and end every other session. Without a second step only "Your sign-in" opens.
 - `src/lib/plans.ts` repeats the app's prices. Change both when a price changes.
 
 ## Work on it
@@ -44,7 +49,7 @@ and are not shown here.
 bun install
 export CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_BUSINESS=postgres://…/console_local
 LOCAL_DATABASE_URL=$CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_BUSINESS \
-  bun scripts/local-data.ts                    # made-up customers; refuses a database that is not local
+  bun scripts/local-data.ts                    # made-up customers, FEW=1 for three; local databases only
 bunx wrangler d1 migrations apply STORE --local
 ADMIN_EMAIL=me@example.com ADMIN_PASSWORD=… bun scripts/first-admin.ts --local
 bun run dev                                  # http://localhost:4330

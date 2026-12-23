@@ -2,42 +2,80 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { address } from '#lib/address.ts';
-	import { ago, number, useClock } from '#lib/format.ts';
+	import { ago, number, percent, short, useClock } from '#lib/format.ts';
 	import { PLAN_NAMES, PLANS } from '#lib/plans.ts';
 	import Avatar from '#lib/ui/avatar.svelte';
+	import Badge from '#lib/ui/badge.svelte';
 	import Empty from '#lib/ui/empty.svelte';
 	import Head from '#lib/ui/head.svelte';
+	import Marks from '#lib/ui/marks.svelte';
 	import Pages from '#lib/ui/pages.svelte';
 	import Panel from '#lib/ui/panel.svelte';
 	import PlanBadge from '#lib/ui/plan-badge.svelte';
 	import Search from '#lib/ui/search.svelte';
 	import Select from '#lib/ui/select.svelte';
+	import Stats from '#lib/ui/stats.svelte';
 	import Table from '#lib/ui/table.svelte';
+	import Tabs from '#lib/ui/tabs.svelte';
 
 	let { data } = $props();
 	const clock = useClock();
 	const choose = (name: string, value: string) =>
 		goto(address(page.url, { [name]: value, page: null }), { replace: true, reset: false });
-	const filtered = $derived(Boolean(data.query.search || data.query.plan));
+	const filtered = $derived(Boolean(data.query.search || data.query.plan || data.query.state));
+	const counts = $derived(data.counts);
+	const ofAll = (n: number) =>
+		counts.everyone ? `${percent(n, counts.everyone)} of customers` : 'No customer yet';
+	const stats = $derived([
+		{
+			label: 'Customers',
+			value: short(counts.everyone),
+			change: counts.added,
+			note: counts.added ? 'new in 30 days' : 'None new in 30 days'
+		},
+		{ label: 'Active this week', value: short(counts.active), note: ofAll(counts.active) },
+		{
+			label: 'Sent a post',
+			value: short(counts.everyone - counts.silent),
+			note: ofAll(counts.everyone - counts.silent)
+		},
+		{
+			label: 'Above the Free plan',
+			value: short(counts.above_free),
+			href: '/billing',
+			note: counts.trial
+				? `${number(counts.trial)} more ${counts.trial === 1 ? 'is' : 'are'} on a trial`
+				: 'Nobody is on a trial'
+		}
+	]);
 </script>
 
-<Head
-	title="Customers"
-	note={data.total === 1 ? '1 customer' : `${number(data.total)} customers`}
-/>
+<Head title="Customers" />
+
+<Stats {stats} class="mb-5" />
 
 <Panel flush>
-	<div class="flex flex-wrap items-center gap-2 px-5 py-4">
-		<Search
-			label="Search customers"
-			placeholder="Name, email or workspace"
-			value={data.query.search}
+	<div class="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+		<Tabs
+			label="Group"
+			name="state"
+			options={[
+				{ value: '', label: 'All', count: counts.everyone },
+				{ value: 'active', label: 'Active', count: counts.active },
+				{ value: 'silent', label: 'Never posted', count: counts.silent },
+				{ value: 'disabled', label: 'Disabled', count: counts.disabled, bad: true }
+			]}
 		/>
-		<div class="flex flex-1 gap-2 sm:justify-end">
+		<div class="flex flex-wrap items-center gap-2 max-sm:w-full">
+			<Search
+				label="Search customers"
+				placeholder="Name, email or workspace"
+				value={data.query.search}
+			/>
 			<Select
 				label="Plan"
 				hideLabel
-				class="max-sm:flex-1 sm:w-36"
+				class="max-sm:flex-1 sm:w-34"
 				value={data.query.plan}
 				onpick={(plan) => choose('plan', plan)}
 				options={[
@@ -48,7 +86,7 @@
 			<Select
 				label="Order"
 				hideLabel
-				class="max-sm:flex-1 sm:w-44"
+				class="max-sm:flex-1 sm:w-42"
 				value={data.query.sort}
 				onpick={(sort) => choose('sort', sort === 'newest' ? '' : sort)}
 				options={[
@@ -65,10 +103,10 @@
 			columns={[
 				{ label: 'Customer' },
 				{ label: 'Plan' },
-				{ label: 'Channels', end: true, class: 'max-md:hidden' },
+				{ label: 'Channels', class: 'max-md:hidden' },
 				{ label: 'Posts', end: true, class: 'max-md:hidden' },
-				{ label: 'Last active', class: 'max-sm:hidden md:ps-10!' },
-				{ label: 'Joined', class: 'max-md:hidden' }
+				{ label: 'Last active', class: 'max-sm:hidden xl:ps-10!' },
+				{ label: 'Joined', class: 'max-xl:hidden' }
 			]}
 		>
 			{#each data.customers as customer (customer.id)}
@@ -89,13 +127,24 @@
 							</span>
 						</span>
 					</td>
-					<td><PlanBadge plan={customer.plan} /></td>
-					<td class="text-end tabular-nums max-md:hidden">{number(customer.channels)}</td>
+					<td>
+						{#if customer.disabled_at}
+							<Badge tone="bad">Disabled</Badge>
+						{:else}
+							<PlanBadge plan={customer.plan} />
+						{/if}
+					</td>
+					<td class="max-md:hidden">
+						<span class="flex items-center gap-3">
+							<span class="w-5 text-end tabular-nums">{number(customer.channels)}</span>
+							<Marks networks={customer.networks} />
+						</span>
+					</td>
 					<td class="text-end tabular-nums max-md:hidden">{number(customer.posts)}</td>
-					<td class="whitespace-nowrap text-ink-2 max-sm:hidden md:ps-10!">
+					<td class="whitespace-nowrap text-ink-2 max-sm:hidden xl:ps-10!">
 						{customer.last_active_at ? ago(customer.last_active_at) : 'Never'}
 					</td>
-					<td class="whitespace-nowrap text-ink-2 max-md:hidden">
+					<td class="whitespace-nowrap text-ink-2 max-xl:hidden">
 						{clock.day(customer.created_at)}
 					</td>
 				</tr>
@@ -107,7 +156,7 @@
 			title={filtered ? 'Nobody matches' : 'No customer yet'}
 			note={
 				filtered
-					? 'Try another name, or choose every plan.'
+					? 'Try another name, group or plan.'
 					: 'Customers appear here as soon as they create an account.'
 			}
 		/>

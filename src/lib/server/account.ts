@@ -1,4 +1,5 @@
 import { env } from 'cloudflare:workers';
+import type { ConsoleEntry } from '#lib/ui/event.svelte';
 import { newRecoveryCodes, recoveryHash, showRecoveryCode } from './recovery.ts';
 
 export async function hasPasskeys(adminId: string): Promise<boolean> {
@@ -10,7 +11,7 @@ export async function hasPasskeys(adminId: string): Promise<boolean> {
 }
 
 export async function loadAccount(adminId: string) {
-	const [passkeys, sessions, codes] = await env.STORE.batch([
+	const [passkeys, sessions, codes, signIns] = await env.STORE.batch([
 		env.STORE.prepare(
 			'select id, name, created_at, last_used_at from passkey where admin_id = ?1 order by created_at'
 		).bind(adminId),
@@ -20,6 +21,10 @@ export async function loadAccount(adminId: string) {
 		).bind(adminId, Date.now()),
 		env.STORE.prepare(
 			'select count(*) as n from recovery_code where admin_id = ?1 and used_at is null'
+		).bind(adminId),
+		env.STORE.prepare(
+			`select id, at, admin_email, action, target, target_id, detail, ip, country from event
+			 where admin_id = ?1 and action in ('signed-in', 'sign-in-refused') order by id desc limit 5`
 		).bind(adminId)
 	]);
 	return {
@@ -37,6 +42,7 @@ export async function loadAccount(adminId: string) {
 			created_at: number;
 			last_seen_at: number;
 		}[],
+		signIns: signIns!.results as unknown as ConsoleEntry[],
 		recoveryCodes: (codes!.results[0] as { n: number }).n
 	};
 }

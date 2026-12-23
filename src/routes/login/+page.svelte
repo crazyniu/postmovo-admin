@@ -7,6 +7,7 @@
 	import Fingerprint from '@lucide/svelte/icons/fingerprint-pattern';
 	import { usePasskey } from '#lib/passkey.ts';
 	import Field from '#lib/ui/field.svelte';
+	import Threads from './threads.svelte';
 
 	let { data, form } = $props();
 	const step = $derived(form?.step ?? data.step);
@@ -44,42 +45,42 @@
 	<title>Sign in | Admin</title>
 </svelte:head>
 
-<div class="on-night relative isolate min-h-dvh overflow-hidden bg-night text-night-ink">
-	<picture class="absolute inset-0 -z-10">
-		<source media="(max-width: 700px)" srcset="/art/sign-in-small.webp" />
-		<img
-			src="/art/sign-in.webp"
-			alt=""
-			class="size-full object-cover object-[70%_60%] max-lg:opacity-45"
-			fetchpriority="high"
-		/>
-	</picture>
-	<!-- Keeps the form on calm ground however the picture is cropped. -->
-	<div
-		class="absolute inset-y-0 start-0 -z-10 w-full bg-linear-to-t from-night via-night/85 to-night/40 lg:w-[46rem] lg:bg-linear-to-r lg:from-night lg:via-night/95 lg:via-70% lg:to-transparent"
-	></div>
+<div
+	class="on-night relative isolate grid min-h-dvh grid-rows-[1fr_auto_1fr] justify-items-center overflow-hidden bg-night px-4 py-6 text-night-ink"
+>
+	<div class="absolute inset-0 -z-10">
+		<Threads />
+		<!-- A low light behind the box, and quiet corners. -->
+		<div
+			class="absolute inset-0 bg-[radial-gradient(60rem_36rem_at_50%_50%,rgb(97_43_211/0.34),transparent_70%)]"
+		></div>
+	</div>
 
 	<main
-		class="flex min-h-dvh w-full max-w-[34rem] flex-col justify-between px-6 py-8 sm:px-12 lg:ps-20 xl:ps-28"
+		class="row-start-2 w-full max-w-[26.5rem] rounded-[1.75rem] border border-[#3a2b5e] bg-[#120b22]/92 px-6 py-8 shadow-[0_0_0_1px_rgb(13_8_24/0.6),0_30px_90px_-10px_rgb(97_43_211/0.55)] backdrop-blur-md sm:px-9 sm:py-10"
 	>
-		<a href="/login" class="flex items-center gap-3 self-start rounded-lg">
-			<img src="/icon.svg" alt="" width="36" height="36" />
-			<span class="font-display text-lg font-semibold tracking-tight">Admin</span>
-		</a>
-
-		<div class="py-12">
+		<div class="flex flex-col items-center text-center">
+			<img src="/icon.svg" alt="" width="52" height="52" />
 			{#if step === 'code'}
-				<h1 class="text-4xl font-semibold tracking-[-0.03em]">Enter your code</h1>
-				<p class="mt-3 text-[0.95rem] text-night-ink-2">
+				<h1 class="mt-5 text-[1.65rem] font-semibold tracking-[-0.03em]">Enter your code</h1>
+				<p class="mt-1.5 text-balance text-night-ink-2">
 					{recovery
 						? 'Use one of the recovery codes you saved. Each one works once.'
 						: 'Open your authenticator app and type the six digits.'}
 				</p>
+			{:else}
+				<h1 class="mt-5 text-[1.65rem] font-semibold tracking-[-0.03em]">Admin</h1>
+				<p class="mt-1.5 text-night-ink-2">Sign in to continue</p>
+			{/if}
+		</div>
+
+		<div>
+			{#if step === 'code'}
 				<form
 					method="POST"
 					action="?/code{page.url.search.replace('?', '&')}"
 					{@attach enhance(submit)}
-					class="mt-9"
+					class="mt-7"
 				>
 					{#key recovery}
 						<Field
@@ -105,7 +106,7 @@
 				<form
 					method="POST"
 					action="?/restart"
-					class="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-night-ink-2"
+					class="mt-6 flex flex-wrap justify-center gap-x-6 gap-y-2 text-night-ink-2"
 				>
 					<button
 						type="button"
@@ -119,20 +120,16 @@
 					</button>
 				</form>
 			{:else}
-				<h1 class="text-4xl font-semibold tracking-[-0.03em]">Sign in</h1>
-				<p class="mt-3 text-[0.95rem] text-night-ink-2">
-					Use your passkey, or your email and password.
-				</p>
 				<button
 					type="button"
-					class="{main} mt-9 bg-white text-[#1a1130] hover:bg-[#e6dcff]"
+					class="{main} mt-7 bg-white text-[#1a1130] hover:bg-[#e6dcff]"
 					disabled={busy !== ''}
 					onclick={passkey}
 				>
 					<Fingerprint class="size-5" />
 					{busy === 'passkey' ? 'Waiting for your device' : 'Sign in with a passkey'}
 				</button>
-				<div class="my-7 flex items-center gap-4 text-night-ink-2">
+				<div class="my-5 flex text-[0.8rem] items-center gap-4 text-night-ink-2">
 					<span class="h-px flex-1 bg-night-line"></span>or<span
 						class="h-px flex-1 bg-night-line"
 					></span>
@@ -181,7 +178,8 @@
 				</form>
 			{/if}
 		</div>
-
-		<p class="text-[0.8rem] text-night-ink-2">Authorized people only. Every sign-in is recorded.</p>
 	</main>
+	<p class="row-start-3 self-end pt-6 text-center text-[0.8rem] text-night-ink-2">
+		Authorized people only. Every sign-in is recorded.
+	</p>
 </div>

@@ -62,7 +62,7 @@
 	table :global(td:last-child) {
 		padding-inline-end: 1.25rem;
 	}
-	@media (width < 40rem) {
+	@media (width < 80rem) {
 		th:not(:first-child, :last-child),
 		table :global(td:not(:first-child, :last-child)) {
 			padding-inline: 0.5rem;
@@ -77,20 +77,30 @@
 		}
 	}
 	/* The last column that shows keeps the panel's margin when the ones after it are hidden. */
+	@media (width < 80rem) {
+		table :global(:is(th, td):nth-last-child(1 of :not(.max-xl\:hidden))) {
+			padding-inline-end: 1.25rem;
+		}
+	}
 	@media (width < 64rem) {
-		table :global(:is(th, td):nth-last-child(1 of :not(.max-lg\:hidden))) {
+		table :global(:is(th, td):nth-last-child(1 of :not(.max-xl\:hidden, .max-lg\:hidden))) {
 			padding-inline-end: 1.25rem;
 		}
 	}
 	@media (width < 48rem) {
-		table :global(:is(th, td):nth-last-child(1 of :not(.max-lg\:hidden, .max-md\:hidden))) {
+		table
+			:global(
+				:is(th, td):nth-last-child(1 of :not(.max-xl\:hidden, .max-lg\:hidden, .max-md\:hidden))
+			) {
 			padding-inline-end: 1.25rem;
 		}
 	}
 	@media (width < 40rem) {
 		table
 			:global(
-				:is(th, td):nth-last-child(1 of :not(.max-lg\:hidden, .max-md\:hidden, .max-sm\:hidden))
+				:is(th, td):nth-last-child(
+					1 of :not(.max-xl\:hidden, .max-lg\:hidden, .max-md\:hidden, .max-sm\:hidden)
+				)
 			) {
 			padding-inline-end: 1.25rem;
 		}

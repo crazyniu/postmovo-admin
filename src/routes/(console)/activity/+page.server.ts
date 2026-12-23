@@ -1,20 +1,9 @@
 import { env } from 'cloudflare:workers';
 import { leaveEmptyPage, pageNumber, pageSize } from '#lib/server/page-number.ts';
+import type { ConsoleEntry } from '#lib/ui/event.svelte';
 
 const SIGN_INS = `action in ('signed-in', 'signed-out', 'sign-in-refused')`;
 const KINDS = { '': 'true', changes: `not ${SIGN_INS}`, 'sign-ins': SIGN_INS };
-
-interface EventRow {
-	id: number;
-	at: number;
-	admin_email: string;
-	action: string;
-	target: string;
-	target_id: string;
-	detail: string;
-	ip: string;
-	country: string;
-}
 
 export async function load({ url }) {
 	const page = pageNumber(url);
@@ -34,7 +23,7 @@ export async function load({ url }) {
 	const { every, sign_ins: signIns } = count!.results[0] as { every: number; sign_ins: number };
 	const counts = { '': every, changes: every - signIns, 'sign-ins': signIns };
 	return {
-		events: events!.results as unknown as EventRow[],
+		events: events!.results as unknown as ConsoleEntry[],
 		counts,
 		total: counts[kind],
 		page,
