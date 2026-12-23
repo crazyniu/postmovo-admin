@@ -1,59 +1,58 @@
-# PostMovo admin console
+# PostMovo Admin
 
-Private. The operator console for PostMovo: users, platform apps, instance
-settings, audit log, backups. Product decisions: `postmovo-internal`
-`prd/13-surfaces-editions-admin.md`.
+The operator console of PostMovo, live at https://1.shopkivoo.com. Private.
 
-It is a static SvelteKit app that renders the web app's existing admin
-components (`@openpost/web/lib/*`) and calls the PostMovo server's
-`/api/v1/admin/*` API. It has no install of its own: it lives inside a PostMovo checkout and
-resolves everything from it. The live console uses a worktree kept on the
-trunk (`dev/postmovo-brand`), so it only ever builds merged code, never
-another branch's work in progress. The checkout ignores this folder through
-`.git/info/exclude`.
+It is a project of its own: its own sign-in, its own server code and its own data. It imports
+nothing from the PostMovo app and calls none of its APIs. The two meet only in the business
+database, where the console has an account that reads a fixed list of columns.
+
+| Page         | What it is for                                                                           |
+| ------------ | ---------------------------------------------------------------------------------------- |
+| Overview     | Customers, posts, channels and revenue at a glance, with charts and what needs attention |
+| Customers    | Find a customer, change a plan, give or extend a trial, sign them out everywhere         |
+| Billing      | Monthly revenue, paying customers, overdue payments, trials that end soon                |
+| Deliveries   | Every post on its way to a network, why posts failed                                     |
+| Channels     | Networks by use and success, channels whose sign-in ended                                |
+| System       | Whether the app, website and docs answer, background jobs, the database                  |
+| Activity     | What was done in this console, and every sign-in                                         |
+| Your sign-in | Passkeys, password, authenticator app, recovery codes, sessions                          |
+
+Settings of the app (platform apps, networks in review, limits) are Worker variables of the app
+and are not shown here.
+
+## How it works
+
+- SvelteKit on a Cloudflare Worker. Pages are rendered on the server; the browser never talks to
+  the database.
+- `STORE` (D1, `migrations/`) holds what belongs to the console: admins, passkeys, recovery codes,
+  sessions, failed tries, activity.
+- `BUSINESS` (Hyperdrive) is the app's PostgreSQL. `db/console-role.sql` lists what its account
+  may read: no password hashes, no tokens, no post texts, no messages. It can change two things,
+  an organization's plan and whether a session is still valid. A page that needs another column
+  needs a grant there first, applied with `scripts/grant-role.ts`.
+- Signing in takes a passkey, or the password and a second step. Changes to the sign-in ask again
+  after 15 minutes. Without a second step only "Your sign-in" opens.
+- `src/lib/plans.ts` repeats the app's prices. Change both when a price changes.
+
+## Work on it
 
 ```sh
-# once: a trunk worktree with its own install
-git -C <postmovo checkout> worktree add --detach ~/orca/workspaces/postmovo/admin-host origin/dev/postmovo-brand
-cd ~/orca/workspaces/postmovo/admin-host
-bun install --frozen-lockfile
-bun run --cwd apps/web generate:i18n          # messages the components use
-bun run --cwd apps/web sync                   # writes apps/web/node_modules/$app/tsconfig.json
-git clone https://github.com/crazyniu/postmovo-admin.git admin
-
-# update to the latest trunk and rebuild (serve.ts picks up the new build)
-git fetch origin && git checkout --detach origin/dev/postmovo-brand
-bun install --frozen-lockfile && bun run --cwd apps/web generate:i18n
-cd admin && git pull && bun run check && bun run build
+bun install
+export CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_BUSINESS=postgres://…/console_local
+LOCAL_DATABASE_URL=$CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_BUSINESS \
+  bun scripts/local-data.ts                    # made-up customers; refuses a database that is not local
+bunx wrangler d1 migrations apply STORE --local
+ADMIN_EMAIL=me@example.com ADMIN_PASSWORD=… bun scripts/first-admin.ts --local
+bun run dev                                  # http://localhost:4330
+bun run check && bun run test && bun run format
 ```
 
-`bun run dev` serves on http://127.0.0.1:4330 and proxies to
-`POSTMOVO_ADMIN_BACKEND` (default 127.0.0.1:18080). `bun serve.ts` does the
-same for a finished build; both are for local work only.
+## Deploy
 
-## Deployment
+`bun run deploy` checks, tests, builds and uploads. The deploy token covers postmovo.com only, so
+wrangler ends with an error about the route; the route already exists and the upload is live.
+Apply new files in `migrations/` to the live database first.
 
-The live console is the Cloudflare Worker `postmovo-admin` at
-https://1.shopkivoo.com:
-
-```sh
-bun run check && bun run build && bun test worker.test.js
-CLOUDFLARE_API_TOKEN=… CLOUDFLARE_ACCOUNT_ID=… \
-  ../deploy/cloudflare/app/node_modules/.bin/wrangler deploy
-```
-
-- `worker.js` serves `build/` and hands /api, /media and /avatars to the app
-  Worker `postmovo-app` through a service binding, under the app's own host:
-  the server takes any other host for a short link domain. Sign in with the
-  instance admin account; customer accounts are refused and signed out.
-- Signing in takes a passkey, or the password and a second step (authenticator
-  app, passkey or recovery code). An admin without a second step sees only the
-  Security page: the server refuses the admin API until one is set up. The app
-  Worker's secret `POSTMOVO_ADMIN_CONSOLE_ORIGIN` holds this console's address;
-  without it the server neither accepts passkeys here nor asks for two steps.
-- The deploy token covers postmovo.com only, so `wrangler deploy` uploads the
-  code and then reports an error for the route. The route
-  `1.shopkivoo.com/*` already exists; the upload is live.
-- A rule on postmovo.com blocks `/api/v1/admin/` on app.postmovo.com, so the
-  admin API is reachable only through this console.
-- Impersonation links open the customer app (the server's frontend URL).
+Secrets: `CONSOLE_KEY` (32 random bytes in base64; it seals the authenticator secrets, so losing
+it means setting those up again). `FIRST_ADMIN` is only for an empty console, see
+`scripts/first-admin.ts`; delete it after the first sign-in.

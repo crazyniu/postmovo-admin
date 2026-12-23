@@ -1,0 +1,65 @@
+import {
+	isPaidThroughPaddle,
+	monthlyRevenue,
+	planInEffect,
+	PLANS,
+	type PlanId,
+	type PlanRow
+} from '#lib/plans.ts';
+import { business } from '../business.ts';
+
+export async function loadBilling() {
+	const sql = await business();
+	const rows = await sql<
+		(PlanRow & {
+			id: string;
+			name: string;
+			user_id: string | null;
+			email: string | null;
+			used_channels: number;
+			renews_at: Date | null;
+			ends_at: Date | null;
+			updated_at: Date | null;
+		})[]
+	>`
+		select o.id, o.name, u.id as user_id, u.email::text, p.plan, p.channels, p.billing_cycle, p.trial_ends_at,
+			p.paddle_subscription_id, p.subscription_status, p.renews_at, p.ends_at, p.updated_at,
+			(select count(*) from social_accounts a join workspaces w on w.id = a.workspace_id
+			  where w.organization_id = o.id and a.is_active)::int as used_channels
+		from organizations o
+		left join organization_plans p on p.organization_id = o.id
+		left join organization_members m on m.organization_id = o.id and m.role = 'owner'
+		left join users u on u.id = m.user_id`;
+
+	const byPlan = Object.fromEntries(PLANS.map((plan) => [plan, 0])) as Record<PlanId, number>;
+	const organizations = rows.map((row) => {
+		const plan = planInEffect(row);
+		const paying = isPaidThroughPaddle(row);
+		byPlan[plan] += 1;
+		return {
+			...row,
+			in_effect: plan,
+			paying,
+			revenue: paying
+				? monthlyRevenue(row.plan ?? '', row.channels ?? 0, row.billing_cycle ?? '')
+				: 0
+		};
+	});
+	const paying = organizations.filter((row) => row.paying);
+	const soon = Date.now() + 7 * 86_400_000;
+	return {
+		byPlan,
+		revenue: paying.reduce((sum, row) => sum + row.revenue, 0),
+		paying: paying.length,
+		pastDue: paying.filter((row) => row.subscription_status === 'past_due').length,
+		ending: organizations.filter(
+			(row) => row.in_effect === 'trial' && new Date(row.trial_ends_at!).getTime() < soon
+		).length,
+		// Everyone on more than Free, those who pay most first.
+		organizations: organizations
+			.filter((row) => row.in_effect !== 'free')
+			.sort(
+				(a, b) => b.revenue - a.revenue || PLANS.indexOf(a.in_effect) - PLANS.indexOf(b.in_effect)
+			)
+	};
+}

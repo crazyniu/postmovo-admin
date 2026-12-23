@@ -1,0 +1,138 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/manrope';
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+	color-scheme: light;
+	--canvas: #f5f3fa;
+	--panel: #ffffff;
+	--sunken: #f1eef8;
+	--raised: #ffffff;
+	--line: #e3deef;
+	--line-strong: #cbc3df;
+	--ink: #1b1430;
+	--ink-2: #5c5472;
+	--ink-3: #756d8b;
+	--brand: #612bd3;
+	--brand-ink: #ffffff;
+	--brand-wash: #ece5fb;
+	--brand-text: #5423bd;
+	--good: #0a7a37;
+	--good-wash: #e0f4e6;
+	--warn: #8f5200;
+	--warn-wash: #fdf0d7;
+	--bad: #b8262b;
+	--bad-wash: #fce7e7;
+	/* Chart marks. Checked with a colour-blindness validator on this panel colour. */
+	--chart-1: #612bd3;
+	--chart-2: #0e9f9a;
+	--chart-3: #e0791a;
+	--chart-rest: #b9b2ca;
+	--chart-bad: #d9393b;
+	--grid: #ebe7f4;
+}
+
+.dark {
+	color-scheme: dark;
+	--canvas: #0f0b19;
+	--panel: #171224;
+	--sunken: #1f1930;
+	--raised: #3a2f57;
+	--line: #2b2340;
+	--line-strong: #43385f;
+	--ink: #f1eef9;
+	--ink-2: #b3aac9;
+	--ink-3: #938ab0;
+	--brand: #7a48e6;
+	--brand-ink: #ffffff;
+	--brand-wash: #2a1c50;
+	--brand-text: #c3abff;
+	--good: #58cf85;
+	--good-wash: #14301f;
+	--warn: #f0b04f;
+	--warn-wash: #35260e;
+	--bad: #ff8a8a;
+	--bad-wash: #3c1a20;
+	--chart-1: #9b72f2;
+	--chart-2: #1fa997;
+	--chart-3: #d98324;
+	--chart-rest: #5d5475;
+	--chart-bad: #e5575a;
+	--grid: #261f39;
+}
+
+@theme inline {
+	--color-canvas: var(--canvas);
+	--color-panel: var(--panel);
+	--color-sunken: var(--sunken);
+	--color-raised: var(--raised);
+	--color-line: var(--line);
+	--color-line-strong: var(--line-strong);
+	--color-ink: var(--ink);
+	--color-ink-2: var(--ink-2);
+	--color-ink-3: var(--ink-3);
+	--color-brand: var(--brand);
+	--color-brand-ink: var(--brand-ink);
+	--color-brand-wash: var(--brand-wash);
+	--color-brand-text: var(--brand-text);
+	--color-good: var(--good);
+	--color-good-wash: var(--good-wash);
+	--color-warn: var(--warn);
+	--color-warn-wash: var(--warn-wash);
+	--color-bad: var(--bad);
+	--color-bad-wash: var(--bad-wash);
+	/* The rail and the sign-in page stay in the brand's night colours in both schemes. */
+	--color-night: #0d0818;
+	--color-night-2: #1a1130;
+	--color-night-line: #2d2149;
+	--color-night-ink: #efeafb;
+	--color-night-ink-2: #aca0c9;
+	--font-sans: 'Inter Variable', system-ui, sans-serif;
+	--font-display: 'Manrope Variable', 'Inter Variable', system-ui, sans-serif;
+}
+
+@layer base {
+	body {
+		background: var(--canvas);
+		color: var(--ink);
+		font-family: var(--font-sans);
+		font-size: 0.875rem;
+		line-height: 1.45;
+		-webkit-font-smoothing: antialiased;
+	}
+	h1,
+	h2,
+	h3 {
+		font-family: var(--font-display);
+		font-weight: 650;
+	}
+	button,
+	[role='button'],
+	summary {
+		cursor: pointer;
+	}
+	:disabled {
+		cursor: not-allowed;
+	}
+	:focus-visible {
+		outline: 2px solid var(--brand);
+		outline-offset: 2px;
+	}
+	.on-night :focus-visible {
+		outline-color: #d6c6ff;
+	}
+	::selection {
+		background: #612bd3;
+		color: #fff;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		*,
+		*::before,
+		*::after {
+			animation-duration: 0.01ms !important;
+			transition-duration: 0.01ms !important;
+		}
+	}
+}

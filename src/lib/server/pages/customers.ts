@@ -1,0 +1,251 @@
+import { error } from '@sveltejs/kit';
+import { isPaidThroughPaddle, planInEffect, type PlanId, type PlanRow } from '#lib/plans.ts';
+import { business, type Business } from '../business.ts';
+
+export const PAGE_SIZE = 25;
+
+export interface CustomerQuery {
+	search: string;
+	plan: PlanId | '';
+	sort: 'newest' | 'active' | 'posts';
+	page: number;
+}
+
+/** The plan in effect of the organizations a person owns, best one first. */
+const planOf = (sql: Business) => sql`
+	(select case when max(rank) = 3 then 'team' when max(rank) = 2 then 'essentials'
+	             when max(rank) = 1 then 'trial' else 'free' end
+	 from (
+		select case p.plan when 'team' then 3 when 'essentials' then 2
+		       else case when p.trial_ends_at > now() then 1 else 0 end end as rank
+		from organization_members m
+		left join organization_plans p on p.organization_id = m.organization_id
+		where m.user_id = u.id and m.role = 'owner'
+	 ) ranked)`;
+
+export async function listCustomers(query: CustomerQuery) {
+	const sql = await business();
+	const like = `%${query.search.replace(/[\\%_]/g, '\\$&')}%`;
+	const matches = query.search
+		? sql`(u.email::text ilike ${like} or u.display_name ilike ${like} or exists (
+				select 1 from workspace_members m join workspaces w on w.id = m.workspace_id
+				where m.user_id = u.id and w.name ilike ${like}))`
+		: sql`true`;
+	const onPlan = query.plan ? sql`${planOf(sql)} = ${query.plan}` : sql`true`;
+	const order = {
+		newest: sql`created_at desc`,
+		active: sql`last_active_at desc nulls last, created_at desc`,
+		posts: sql`posts desc, created_at desc`
+	}[query.sort];
+
+	const rows = await sql<
+		{
+			id: string;
+			email: string;
+			display_name: string;
+			avatar_url: string;
+			created_at: Date;
+			last_active_at: Date | null;
+			plan: PlanId;
+			channels: number;
+			posts: number;
+			total: number;
+		}[]
+	>`
+		select * from (
+			select u.id, u.email::text, u.display_name, u.avatar_url, u.created_at,
+				(select max(coalesce(s.last_used_at, s.created_at)) from user_sessions s where s.user_id = u.id) as last_active_at,
+				${planOf(sql)} as plan,
+				(select count(*) from social_accounts a join workspace_members m on m.workspace_id = a.workspace_id
+				  where m.user_id = u.id and a.is_active)::int as channels,
+				(select count(*) from publications p where p.created_by = u.id and p.status = 'published')::int as posts,
+				(count(*) over ())::int as total
+			from users u where ${matches} and ${onPlan}
+		) customers
+		order by ${order}
+		limit ${PAGE_SIZE} offset ${(query.page - 1) * PAGE_SIZE}`;
+	return { customers: rows.map(({ total: _, ...row }) => row), total: rows[0]?.total ?? 0 };
+}
+
+export async function loadCustomer(id: string) {
+	const sql = await business();
+	const [users, organizations, workspaces, channels, posts, sessions] = await Promise.all([
+		sql<
+			{
+				id: string;
+				email: string;
+				display_name: string;
+				avatar_url: string;
+				email_verified_at: Date | null;
+				created_at: Date;
+				second_step: boolean;
+				google: boolean;
+				published: number;
+				failed: number;
+			}[]
+		>`
+			select u.id, u.email::text, u.display_name, u.avatar_url, u.email_verified_at, u.created_at,
+				(u.totp_enabled_at is not null or u.passkey_enabled_at is not null) as second_step,
+				exists (select 1 from user_identities i where i.user_id = u.id) as google,
+				(select count(*) from publications p where p.created_by = u.id and p.status = 'published')::int as published,
+				(select count(*) from publications p where p.created_by = u.id and p.status = 'failed')::int as failed
+			from users u where u.id = ${id}`,
+		sql<
+			(PlanRow & {
+				id: string;
+				name: string;
+				role: string;
+				trial_started_at: Date | null;
+				renews_at: Date | null;
+				ends_at: Date | null;
+				paddle_customer_id: string | null;
+				used_channels: number;
+				members: number;
+			})[]
+		>`
+			select o.id, o.name, m.role, p.plan, p.channels, p.billing_cycle, p.trial_started_at, p.trial_ends_at,
+				p.paddle_customer_id, p.paddle_subscription_id, p.subscription_status, p.renews_at, p.ends_at,
+				(select count(*) from social_accounts a join workspaces w on w.id = a.workspace_id
+				  where w.organization_id = o.id and a.is_active)::int as used_channels,
+				(select count(*) from organization_members x where x.organization_id = o.id)::int as members
+			from organization_members m join organizations o on o.id = m.organization_id
+			left join organization_plans p on p.organization_id = o.id
+			where m.user_id = ${id}
+			order by m.role = 'owner' desc, o.created_at`,
+		sql<
+			{
+				id: string;
+				organization_id: string;
+				name: string;
+				role: string;
+				members: number;
+				channels: number;
+				created_at: Date;
+			}[]
+		>`
+			select w.id, w.organization_id, w.name, m.role, w.created_at,
+				(select count(*) from workspace_members x where x.workspace_id = w.id and x.status = 'active')::int as members,
+				(select count(*) from social_accounts a where a.workspace_id = w.id and a.is_active)::int as channels
+			from workspace_members m join workspaces w on w.id = m.workspace_id
+			where m.user_id = ${id} and m.status = 'active' order by w.created_at`,
+		sql<
+			{
+				id: string;
+				platform: string;
+				account_username: string;
+				is_active: boolean;
+				problem: string;
+				workspace: string;
+				created_at: Date;
+			}[]
+		>`
+			select a.id, a.platform, a.account_username, a.is_active, w.name as workspace, a.created_at,
+				coalesce(nullif(a.preflight_failure, ''), nullif(a.error_message, ''), '') as problem
+			from social_accounts a join workspaces w on w.id = a.workspace_id
+			join workspace_members m on m.workspace_id = w.id and m.user_id = ${id} and m.status = 'active'
+			order by a.is_active desc, a.platform, a.created_at limit 100`,
+		sql<
+			{
+				id: string;
+				platform: string;
+				status: string;
+				error_message: string | null;
+				external_url: string | null;
+				workspace: string;
+				at: Date;
+			}[]
+		>`
+			select r.id, r.platform, r.status, r.error_message, r.external_url, w.name as workspace,
+				coalesce(p.actual_run_at, p.scheduled_at, r.updated_at) as at
+			from renditions r join publications p on p.id = r.publication_id join workspaces w on w.id = p.workspace_id
+			where p.created_by = ${id} and r.status <> 'draft'
+			order by at desc limit 12`,
+		sql<
+			{
+				id: string;
+				user_agent: string;
+				ip_address: string;
+				last_used_at: Date | null;
+				created_at: Date;
+			}[]
+		>`
+			select id, user_agent, ip_address, last_used_at, created_at from user_sessions
+			where user_id = ${id} and revoked_at is null and expires_at > now()
+			order by coalesce(last_used_at, created_at) desc limit 20`
+	]);
+	const user = users[0];
+	if (!user) error(404, 'This customer does not exist. Their account may have been deleted.');
+	return {
+		user,
+		organizations: organizations.map((row) => ({
+			...row,
+			in_effect: planInEffect(row),
+			through_paddle: isPaidThroughPaddle(row)
+		})),
+		workspaces: [...workspaces],
+		channels: [...channels],
+		posts: [...posts],
+		sessions: [...sessions]
+	};
+}
+
+export interface PlanChange {
+	plan: 'free' | 'essentials' | 'team';
+	channels: number;
+	cycle: 'monthly' | 'yearly';
+}
+
+/**
+ * Gives an organization a plan. Refuses while Paddle collects for one, because the next Paddle
+ * message would overwrite the change and the customer would keep paying for the old plan.
+ */
+export async function givePlan(
+	organizationId: string,
+	change: PlanChange
+): Promise<{ name: string } | null> {
+	const sql = await business();
+	const channels = change.plan === 'free' ? 0 : Math.max(change.channels, 1);
+	return sql.begin(async (tx) => {
+		const [organization] = await tx<(PlanRow & { name: string })[]>`
+			select o.name, p.plan, p.channels, p.billing_cycle, p.trial_ends_at, p.paddle_subscription_id, p.subscription_status
+			from organizations o left join organization_plans p on p.organization_id = o.id
+			where o.id = ${organizationId}`;
+		if (!organization || isPaidThroughPaddle(organization)) return null;
+		await tx`
+			insert into organization_plans (organization_id, plan, channels, billing_cycle, updated_at)
+			values (${organizationId}, ${change.plan}, ${channels}, ${change.cycle}, now())
+			on conflict (organization_id) do update set
+				plan = excluded.plan, channels = excluded.channels, billing_cycle = excluded.billing_cycle,
+				updated_at = excluded.updated_at`;
+		return { name: organization.name };
+	});
+}
+
+/** Runs the Team trial until the end of the given number of days from now. */
+export async function extendTrial(
+	organizationId: string,
+	days: number
+): Promise<{ name: string } | null> {
+	const sql = await business();
+	const [organization] = await sql<{ name: string }[]>`
+		select name from organizations where id = ${organizationId}`;
+	if (!organization) return null;
+	await sql`
+		insert into organization_plans (organization_id, plan, channels, billing_cycle, trial_started_at, trial_ends_at, updated_at)
+		values (${organizationId}, 'free', 0, 'monthly', now(), now() + ${days}::int * interval '1 day', now())
+		on conflict (organization_id) do update set
+			trial_started_at = coalesce(organization_plans.trial_started_at, excluded.trial_started_at),
+			trial_ends_at = excluded.trial_ends_at, updated_at = excluded.updated_at`;
+	return organization;
+}
+
+export async function signOutCustomer(
+	userId: string
+): Promise<{ email: string; count: number } | null> {
+	const sql = await business();
+	const [user] = await sql<{ email: string }[]>`select email::text from users where id = ${userId}`;
+	if (!user) return null;
+	const ended = await sql`
+		update user_sessions set revoked_at = now() where user_id = ${userId} and revoked_at is null`;
+	return { email: user.email, count: ended.count };
+}

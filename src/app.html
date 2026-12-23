@@ -1,64 +1,47 @@
 <!doctype html>
-<!-- The data-theme attributes pick the look's rules in packages/ui style.css, as in apps/web/src/app.html. -->
-<html
-	lang="en"
-	data-theme-button="solid"
-	data-theme-link="plain"
-	data-theme-tabs="underline"
-	data-theme-navigation="tonal"
-	data-theme-input="outlined"
-	data-theme-select="outlined"
-	data-theme-card="outlined"
-	data-theme-table="ruled"
-	data-theme-badge="tonal"
-	data-theme-dialog="flat"
-	data-theme-popover="outlined"
-	data-theme-toast="flat"
-	data-theme-switch="solid"
-	data-theme-checkbox="solid"
-	data-theme-radio="solid"
-	data-theme-toolbar="flat"
-	data-theme-pagination="quiet"
-	data-theme-empty-state="plain"
-	data-theme-loading-state="skeleton"
-	data-theme-editor-chrome="neutral"
-	data-theme-decoration="none"
->
+<html lang="en">
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="robots" content="noindex, nofollow" />
-		<link rel="icon" type="image/svg+xml" href="/icon.svg?v=2" />
-		<script>
+		<meta name="color-scheme" content="light dark" />
+		<link rel="icon" href="/icon.svg" type="image/svg+xml" />
+		<script nonce="%sveltekit.nonce%">
 			(() => {
-				try {
-					const mode = localStorage.getItem('mode-watcher-mode');
-					const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+				const read = (store, key) => {
+					try {
+						return store.getItem(key);
+					} catch {
+						return null;
+					}
+				};
+				const dark = matchMedia('(prefers-color-scheme: dark)');
+				const paint = () => {
+					const choice = read(localStorage, 'theme');
 					document.documentElement.classList.toggle(
 						'dark',
-						mode === 'dark' || (mode !== 'light' && prefersDark)
+						choice === 'dark' || (choice !== 'light' && dark.matches)
 					);
-				} catch {
-					/* no-op */
-				}
+				};
+				paint();
+				dark.addEventListener('change', paint);
+				addEventListener('themechange', paint);
+				// A page from before the last release asks for files that are gone. Load the new one, once.
+				addEventListener('unhandledrejection', (event) => {
+					if (!/dynamically imported module|module script/i.test(String(event.reason))) return;
+					if (Date.now() - Number(read(sessionStorage, 'reloaded')) < 30000) return;
+					try {
+						sessionStorage.setItem('reloaded', String(Date.now()));
+					} catch {
+						return;
+					}
+					location.reload();
+				});
 			})();
-		</script>
-		<script>
-			// A page from before the last release asks for files that are gone. Load the new one, once.
-			addEventListener('unhandledrejection', (event) => {
-				if (!/dynamically imported module|module script/i.test(String(event.reason))) return;
-				try {
-					if (Date.now() - Number(sessionStorage.getItem('reloaded-for-release')) < 30000) return;
-					sessionStorage.setItem('reloaded-for-release', String(Date.now()));
-				} catch {
-					return;
-				}
-				location.reload();
-			});
 		</script>
 		%sveltekit.head%
 	</head>
-	<body>
+	<body data-sveltekit-preload-data="hover">
 		<div style="display: contents">%sveltekit.body%</div>
 	</body>
 </html>

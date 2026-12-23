@@ -1,21 +1,28 @@
 {
-  "name": "postmovo-admin",
-  "main": "worker.js",
-  "compatibility_date": "2026-12-17",
-  // One public address: the route below.
-  "workers_dev": false,
-  "preview_urls": false,
-  "routes": [{ "pattern": "1.shopkivoo.com/*", "zone_name": "shopkivoo.com" }],
-  "assets": {
-    "directory": "./build",
-    "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
-    // Files too pass worker.js, which adds the response headers.
-    "run_worker_first": true
-  },
-  "services": [{ "binding": "SERVER", "service": "postmovo-app" }],
-  "observability": { "enabled": true },
-  "vars": {
-    "APP_ORIGIN": "https://app.postmovo.com"
-  }
+	"name": "postmovo-admin",
+	"compatibility_date": "2026-12-17",
+	"compatibility_flags": ["nodejs_compat"],
+	// One public address: the route below.
+	"workers_dev": false,
+	"preview_urls": false,
+	"routes": [{ "pattern": "1.shopkivoo.com/*", "zone_name": "shopkivoo.com" }],
+	"assets": { "binding": "ASSETS" },
+	// Next to the database, because one page asks it several questions.
+	"placement": { "region": "aws:us-east-1" },
+	// The console's own data: who may sign in, their sessions and what they did.
+	"d1_databases": [
+		{
+			"binding": "STORE",
+			"database_name": "postmovo-admin",
+			"database_id": "e18e314b-bb2b-41f4-a2ec-02a3355b7ab7",
+			"migrations_dir": "migrations"
+		}
+	],
+	// The business database, through the account db/console-role.sql describes.
+	"hyperdrive": [{ "binding": "BUSINESS", "id": "e2aa73c5814242cb8cf63ca75a3ad998" }],
+	"observability": { "enabled": true },
+	"vars": {
+		"TIME_ZONE": "Asia/Taipei",
+		"WATCHED": "App https://app.postmovo.com/api/v1/version,Website https://postmovo.com/,Docs https://postmovo.com/docs/"
+	}
 }
