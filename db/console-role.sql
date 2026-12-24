@@ -11,7 +11,8 @@ grant usage on schema public to postmovo_console;
 grant select (id, email, username, display_name, avatar_url, is_admin, totp_enabled_at, passkey_enabled_at,
   email_verified_at, created_at, disabled_at, deletion_requested_at, deletion_refusal) on users to postmovo_console;
 grant update (disabled_at, deletion_requested_at, deletion_refusal) on users to postmovo_console;
-grant select (user_id, last_login_at) on user_identities to postmovo_console;
+grant select (user_id, provider_id, last_login_at) on user_identities to postmovo_console;
+grant select on user_sign_ups to postmovo_console;
 grant select (id, user_id, user_agent, ip_address, expires_at, last_used_at, revoked_at, created_at)
   on user_sessions to postmovo_console;
 grant update (revoked_at) on user_sessions to postmovo_console;

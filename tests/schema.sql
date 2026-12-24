@@ -5,7 +5,9 @@ create table users (id text primary key, email citext not null, username citext,
   avatar_url text not null default '', password_hash text, is_admin boolean not null default false,
   totp_enabled_at timestamptz, passkey_enabled_at timestamptz, email_verified_at timestamptz, created_at timestamptz not null default now(),
   disabled_at timestamptz, deletion_requested_at timestamptz, deletion_refusal text not null default '');
-create table user_identities (id text primary key, user_id text not null, last_login_at timestamptz);
+create table user_identities (id text primary key, user_id text not null, provider_id text not null default 'google', last_login_at timestamptz);
+create table user_sign_ups (user_id text primary key, surface text not null, method text not null, source text, medium text not null default '',
+  campaign text not null default '', landing_page text not null default '', country text not null default '', created_at timestamptz not null default now());
 create table user_sessions (id text primary key, user_id text not null, user_agent text not null default '', ip_address text not null default '',
   expires_at timestamptz not null, last_used_at timestamptz, revoked_at timestamptz, created_at timestamptz not null default now());
 create table organizations (id text primary key, name text not null, created_by text, created_at timestamptz not null default now());
@@ -13,6 +15,7 @@ create table organization_members (organization_id text not null, user_id text n
 create table organization_plans (organization_id text primary key, plan text not null, channels integer not null default 0,
   billing_cycle text not null default 'monthly', trial_started_at timestamptz, trial_ends_at timestamptz, updated_at timestamptz not null default now(),
   billing_email text not null default '', paddle_customer_id text not null default '', paddle_subscription_id text not null default '',
+  subscription_store text not null default '', store_subscription_id text not null default '',
   subscription_status text not null default '', subscription_updated_at timestamptz, renews_at timestamptz, ends_at timestamptz);
 create table workspaces (id text primary key, organization_id text, name text not null, timezone text not null default 'UTC', created_at timestamptz not null default now());
 create table workspace_members (workspace_id text not null, user_id text not null, role text not null, status text not null default 'active',

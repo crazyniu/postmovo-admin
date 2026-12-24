@@ -1,6 +1,8 @@
 <script lang="ts">
 	import PlanBar from '#lib/charts/plan-bar.svelte';
+	import Stores from '#lib/charts/stores.svelte';
 	import { money, number, useClock } from '#lib/format.ts';
+	import { STORE_NAMES } from '#lib/plans.ts';
 	import Badge from '#lib/ui/badge.svelte';
 	import Empty from '#lib/ui/empty.svelte';
 	import Head from '#lib/ui/head.svelte';
@@ -22,19 +24,19 @@
 
 <Head title="Billing" />
 
-<div class="grid gap-5 lg:grid-cols-3">
+<div class="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
 	<section
-		class="on-night rounded-2xl bg-night p-6 ring-1 ring-line ring-inset text-night-ink lg:col-span-2"
+		class="on-night rounded-2xl bg-night p-6 ring-1 ring-line ring-inset text-night-ink sm:col-span-2"
 	>
 		<p class="text-night-ink-2">Monthly revenue</p>
 		<p class="mt-2 font-display text-5xl font-semibold tracking-[-0.04em]">{money(data.revenue)}</p>
 		<p class="mt-2 text-night-ink-2">
 			{data.counts.paying
 				? `${money(data.revenue * 12)} a year at today's subscriptions`
-				: 'Subscriptions count here once customers can pay through Paddle.'}
+				: 'Subscriptions count here as soon as a customer pays.'}
 		</p>
 		<dl
-			class="mt-8 grid grid-cols-2 gap-x-6 gap-y-5 border-t border-night-line pt-5 sm:grid-cols-4"
+			class="mt-8 grid grid-cols-2 gap-x-6 gap-y-5 border-t border-night-line pt-5 sm:max-xl:grid-cols-4"
 		>
 			{#each figures as figure (figure.label)}
 				<div>
@@ -47,8 +49,9 @@
 		</dl>
 	</section>
 	<Panel title="Plans"><PlanBar counts={data.byPlan} /></Panel>
+	<Panel title="Where they pay"><Stores stores={data.byStore} /></Panel>
 
-	<Panel flush class="lg:col-span-3">
+	<Panel flush class="sm:col-span-2 xl:col-span-4">
 		<div class="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
 			<h2 class="text-[0.95rem]">Plans above Free</h2>
 			<Tabs
@@ -69,7 +72,7 @@
 				columns={[
 					{ label: 'Organization' },
 					{ label: 'Plan' },
-					{ label: 'Paid by', class: 'max-md:hidden' },
+					{ label: 'Pays in', class: 'max-md:hidden' },
 					{ label: 'Channels', end: true, class: 'max-xl:hidden' },
 					{ label: 'A month', end: true },
 					{ label: 'Next', class: 'max-sm:hidden xl:ps-10!' }
@@ -94,14 +97,12 @@
 						</td>
 						<td><PlanBadge plan={row.in_effect} /></td>
 						<td class="max-md:hidden">
-							{#if row.subscription_status === 'past_due' && row.paying}
+							{#if row.subscription_status === 'past_due' && row.store}
 								<Badge tone="bad">Payment overdue</Badge>
 							{:else}
 								<span class="text-ink-2">
-									{row.paying
-										? row.billing_cycle === 'yearly'
-											? 'Paddle, yearly'
-											: 'Paddle, monthly'
+									{row.store
+										? `${STORE_NAMES[row.store]}, ${row.billing_cycle === 'yearly' ? 'yearly' : 'monthly'}`
 										: row.in_effect === 'trial'
 											? 'Free trial'
 											: 'Given by you'}
@@ -113,7 +114,7 @@
 								? ''
 								: ` of ${number(row.channels ?? 0)}`}
 						</td>
-						<td class="text-end tabular-nums">{row.paying ? money(row.revenue) : ''}</td>
+						<td class="text-end tabular-nums">{row.store ? money(row.revenue) : ''}</td>
 						<td class="whitespace-nowrap text-ink-2 max-sm:hidden xl:ps-10!">
 							{#if row.in_effect === 'trial'}
 								Ends {clock.day(row.trial_ends_at!)}

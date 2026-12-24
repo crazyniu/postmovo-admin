@@ -10,7 +10,8 @@
 	import Days from '#lib/charts/days.svelte';
 	import { ago, dayLabel, device, money, number, percent, short, useClock } from '#lib/format.ts';
 	import { networkName } from '#lib/networks.ts';
-	import { monthlyRevenue } from '#lib/plans.ts';
+	import { monthlyRevenue, STORE_NAMES } from '#lib/plans.ts';
+	import { countryName, METHOD_NAMES, sourceName, SURFACE_NAMES } from '#lib/sign-ups.ts';
 	import Avatar from '#lib/ui/avatar.svelte';
 	import Badge from '#lib/ui/badge.svelte';
 	import Button from '#lib/ui/button.svelte';
@@ -109,12 +110,29 @@
 		{ name: 'Failed', color: 'var(--chart-bad)', values: data.failed }
 	]);
 	const recent = $derived([...data.delivered, ...data.failed].reduce((all, n) => all + n, 0));
+	const signIns = $derived(
+		user.providers
+			.map((provider) =>
+				provider === 'google' || provider === 'apple' ? METHOD_NAMES[provider] : METHOD_NAMES.sso
+			)
+			.join(', ') || 'Email and password'
+	);
 	const facts = $derived([
 		{ label: 'Email', value: user.email_verified_at ? 'Confirmed' : 'Not confirmed' },
-		{ label: 'Signs in with', value: user.google ? 'Google' : 'Email and password' },
-		{ label: 'Second step', value: user.second_step ? 'On' : 'Off' },
-		{ label: 'Customer since', value: clock.day(user.created_at) }
+		{ label: 'Signs in with', value: signIns },
+		{ label: 'Second step', value: user.second_step ? 'On' : 'Off' }
 	]);
+	/** What brought them. A part nobody recorded is left out, so the list says only what is known. */
+	const origin = $derived(
+		[
+			{ label: 'On', value: `${SURFACE_NAMES[user.surface]}, ${clock.day(user.created_at)}` },
+			{ label: 'With', value: METHOD_NAMES[user.method] },
+			{ label: 'Came from', value: sourceName(user.source, user.medium) },
+			{ label: 'Campaign', value: user.campaign },
+			{ label: 'First page', value: user.landing_page },
+			{ label: 'Country', value: user.country && countryName(user.country) }
+		].filter((fact) => fact.value)
+	);
 	const plural = (count: number, one: string) => `${number(count)} ${one}${count === 1 ? '' : 's'}`;
 	/** Organizations nobody else belongs to go with the account; the others stay with their people. */
 	const alone = $derived(data.organizations.filter((organization) => organization.members === 1));
@@ -126,7 +144,7 @@
 	);
 	const collects = $derived(
 		data.organizations.find(
-			(organization) => organization.role === 'owner' && organization.through_paddle
+			(organization) => organization.role === 'owner' && organization.store === 'paddle'
 		)
 	);
 	const deletion = $derived.by(() => {
@@ -159,14 +177,18 @@
 		if (organization.in_effect === 'trial') {
 			return `Ends ${clock.day(organization.trial_ends_at!)}`;
 		}
-		if (organization.through_paddle) {
+		if (organization.store) {
 			const amount = monthlyRevenue(
 				organization.plan ?? '',
 				organization.channels ?? 0,
 				organization.billing_cycle ?? ''
 			);
 			const late = organization.subscription_status === 'past_due' ? ', payment overdue' : '';
-			return `${money(amount)} a month through Paddle${late}`;
+			const place =
+				organization.store === 'paddle'
+					? 'on the website'
+					: `in ${organization.store === 'app_store' ? 'the ' : ''}${STORE_NAMES[organization.store]}`;
+			return `Pays ${money(amount)} a month ${place}${late}`;
 		}
 		return organization.in_effect === 'free' ? 'Pays nothing' : 'Given by you, not paid';
 	}
@@ -326,7 +348,7 @@
 
 					{#if organization.role !== 'owner'}
 						<p class="mt-4 text-[0.8rem] text-ink-3">Someone else owns this one.</p>
-					{:else if !organization.through_paddle}
+					{:else if !organization.store}
 						<div class="mt-auto flex gap-2 pt-5">
 							<Button class="flex-1" onclick={() => openPlan(organization)}>Change plan</Button>
 							{#if organization.in_effect === 'free' || organization.in_effect === 'trial'}
@@ -379,6 +401,15 @@
 				<div class="flex justify-between gap-4">
 					<dt class="text-ink-3">{fact.label}</dt>
 					<dd class="text-end font-medium">{fact.value}</dd>
+				</div>
+			{/each}
+		</dl>
+		<h3 class="mt-5 border-t border-line pt-4 text-[0.85rem]">Signed up</h3>
+		<dl class="mt-3 space-y-3">
+			{#each origin as fact (fact.label)}
+				<div class="flex justify-between gap-4">
+					<dt class="shrink-0 text-ink-3">{fact.label}</dt>
+					<dd class="min-w-0 text-end font-medium wrap-anywhere">{fact.value}</dd>
 				</div>
 			{/each}
 		</dl>

@@ -1,8 +1,8 @@
 import { describe, expect, mock, test } from 'bun:test';
 import { labelledDays, ticksFor } from '../src/lib/charts/scale.ts';
 import {
+	boughtIn,
 	channelLimit,
-	isPaidThroughPaddle,
 	monthlyRevenue,
 	planInEffect,
 	type PlanRow
@@ -16,7 +16,7 @@ const row = (values: Partial<PlanRow>): PlanRow => ({
 	channels: 0,
 	billing_cycle: 'monthly',
 	trial_ends_at: null,
-	paddle_subscription_id: null,
+	subscription_store: null,
 	subscription_status: null,
 	...values
 });
@@ -46,10 +46,15 @@ describe('plans', () => {
 		expect(channelLimit(row({ plan: 'essentials', channels: 0 }), now)).toBe(1);
 	});
 	test('a plan that was given or cancelled brings no money', () => {
-		const paid = { plan: 'team', paddle_subscription_id: 'sub_1' };
-		expect(isPaidThroughPaddle(row({ ...paid, subscription_status: 'active' }))).toBe(true);
-		expect(isPaidThroughPaddle(row({ ...paid, subscription_status: 'canceled' }))).toBe(false);
-		expect(isPaidThroughPaddle(row({ plan: 'team' }))).toBe(false);
+		const paid = { plan: 'team', subscription_store: 'paddle' };
+		expect(boughtIn(row({ ...paid, subscription_status: 'active' }))).toBe('paddle');
+		expect(boughtIn(row({ ...paid, subscription_status: 'canceled' }))).toBeNull();
+		expect(boughtIn(row({ plan: 'team', subscription_store: '' }))).toBeNull();
+	});
+	test('a plan bought in a phone app is paid too', () => {
+		const paid = { plan: 'team', subscription_status: 'past_due' };
+		expect(boughtIn(row({ ...paid, subscription_store: 'app_store' }))).toBe('app_store');
+		expect(boughtIn(row({ ...paid, subscription_store: 'google_play' }))).toBe('google_play');
 	});
 });
 

@@ -1,11 +1,13 @@
 import { env } from 'cloudflare:workers';
 import {
+	boughtIn,
 	channelLimit,
-	isPaidThroughPaddle,
 	planInEffect,
 	type PlanId,
-	type PlanRow
+	type PlanRow,
+	type Store
 } from '#lib/plans.ts';
+import { sourceKey, sourceOfKey, type Method, type Surface } from '#lib/sign-ups.ts';
 import { business, type Business } from '../business.ts';
 import { daysOf, fillDays } from '../period.ts';
 
@@ -15,20 +17,40 @@ export const POSTS = 8;
 export const CHART_DAYS = 30;
 
 /** Groups of customers a list can show. */
-export const STATES = ['active', 'silent', 'disabled'] as const;
+export const STATES = ['paying', 'active', 'silent', 'disabled'] as const;
 export type CustomerState = (typeof STATES)[number];
 
 export interface CustomerQuery {
 	search: string;
 	state: CustomerState | '';
 	plan: PlanId | '';
+	/** The surface or the sign-in someone signed up with. */
+	via: Surface | Method | '';
+	/** What brought them, as sourceKey writes it. */
+	source: string;
 	sort: 'newest' | 'active' | 'posts';
 	page: number;
 	size: number;
 }
 
+/** How someone signed up. The source is null when it was not recorded. */
+export interface SignUp {
+	surface: Surface;
+	method: Method;
+	source: string | null;
+	medium: string;
+}
+
+/**
+ * What brought someone, from the row s of user_sign_ups. The phones' stores do not say what led to
+ * them, so the store itself is the source of a sign-up in an app.
+ */
+export const sourceIn = (sql: Business) => sql`
+	(case when s.source is null and s.surface = 'ios' then 'app-store'
+	      when s.source is null and s.surface = 'android' then 'google-play' else s.source end)`;
+
 /** The plan in effect of the organizations a person owns, best one first. */
-const planOf = (sql: Business) => sql`
+export const planOf = (sql: Business) => sql`
 	(select case when max(rank) = 3 then 'team' when max(rank) = 2 then 'essentials'
 	             when max(rank) = 1 then 'trial' else 'free' end
 	 from (
@@ -39,12 +61,24 @@ const planOf = (sql: Business) => sql`
 		where m.user_id = u.id and m.role = 'owner'
 	 ) ranked)`;
 
+/** Where the running subscription of a person's own organization was bought, or null. */
+const storeOf = (sql: Business) => sql`
+	(select p.subscription_store from organization_members m
+	 join organization_plans p on p.organization_id = m.organization_id
+	 where m.user_id = u.id and m.role = 'owner' and p.subscription_store <> ''
+	   and p.subscription_status in ('active', 'trialing', 'past_due')
+	 order by p.plan desc limit 1)`;
+
+/** Whether a person's own organization pays now. */
+export const paysNow = (sql: Business) => sql`(${storeOf(sql)} is not null)`;
+
 const lastActive = (sql: Business) => sql`
 	(select max(coalesce(s.last_used_at, s.created_at)) from user_sessions s where s.user_id = u.id)`;
 
-/** Who belongs to a group: used the app this week, never sent a post, or was locked out. */
+/** Who belongs to a group: pays, used the app this week, never sent a post, or was locked out. */
 const inState = (sql: Business, state: CustomerState) =>
 	({
+		paying: paysNow(sql),
 		active: sql`${lastActive(sql)} > now() - interval '7 days'`,
 		silent: sql`not exists (select 1 from publications p where p.created_by = u.id and p.status = 'published')`,
 		disabled: sql`u.disabled_at is not null`
@@ -60,8 +94,9 @@ export async function countCustomers() {
 			active: number;
 			silent: number;
 			disabled: number;
-			above_free: number;
+			paying: number;
 			trial: number;
+			phone: number;
 		}[]
 	>`
 		select count(*)::int as everyone,
@@ -69,14 +104,26 @@ export async function countCustomers() {
 			(count(*) filter (where active))::int as active,
 			(count(*) filter (where silent))::int as silent,
 			(count(*) filter (where disabled))::int as disabled,
-			(count(*) filter (where plan in ('team', 'essentials')))::int as above_free,
-			(count(*) filter (where plan = 'trial'))::int as trial
+			(count(*) filter (where paying))::int as paying,
+			(count(*) filter (where plan = 'trial'))::int as trial,
+			(count(*) filter (where surface in ('ios', 'android')))::int as phone
 		from (
 			select u.created_at, ${planOf(sql)} as plan, ${inState(sql, 'active')} as active,
-				${inState(sql, 'silent')} as silent, ${inState(sql, 'disabled')} as disabled
-			from users u
+				${inState(sql, 'silent')} as silent, ${inState(sql, 'disabled')} as disabled,
+				${paysNow(sql)} as paying, s.surface
+			from users u left join user_sign_ups s on s.user_id = u.id
 		) people`;
 	return row!;
+}
+
+/** The sources customers came from, those with the most first, to choose one from. */
+export async function listSources(): Promise<string[]> {
+	const sql = await business();
+	const rows = await sql<{ source: string | null; medium: string }[]>`
+		select ${sourceIn(sql)} as source, coalesce(s.medium, '') as medium
+		from users u left join user_sign_ups s on s.user_id = u.id
+		group by 1, 2 order by count(*) desc, 1, 2 limit 50`;
+	return rows.map((row) => sourceKey(row.source, row.medium));
 }
 
 export async function listCustomers(query: CustomerQuery) {
@@ -89,6 +136,11 @@ export async function listCustomers(query: CustomerQuery) {
 		: sql`true`;
 	const onPlan = query.plan ? sql`${planOf(sql)} = ${query.plan}` : sql`true`;
 	const belongs = query.state ? inState(sql, query.state) : sql`true`;
+	const via = query.via ? sql`${query.via} in (s.surface, s.method)` : sql`true`;
+	const wanted = sourceOfKey(query.source);
+	const from = wanted
+		? sql`(${sourceIn(sql)} is not distinct from ${wanted.source} and coalesce(s.medium, '') = ${wanted.medium})`
+		: sql`true`;
 	const order = {
 		newest: sql`created_at desc`,
 		active: sql`last_active_at desc nulls last, created_at desc`,
@@ -96,7 +148,7 @@ export async function listCustomers(query: CustomerQuery) {
 	}[query.sort];
 
 	const rows = await sql<
-		{
+		(SignUp & {
 			id: string;
 			email: string;
 			display_name: string;
@@ -106,16 +158,19 @@ export async function listCustomers(query: CustomerQuery) {
 			deletion_requested_at: Date | null;
 			last_active_at: Date | null;
 			plan: PlanId;
+			store: Store | null;
 			channels: number;
 			networks: string | null;
 			posts: number;
 			total: number;
-		}[]
+		})[]
 	>`
 		select * from (
 			select u.id, u.email::text, u.display_name, u.avatar_url, u.created_at, u.disabled_at, u.deletion_requested_at,
 				${lastActive(sql)} as last_active_at,
-				${planOf(sql)} as plan,
+				${planOf(sql)} as plan, ${storeOf(sql)} as store,
+				coalesce(s.surface, 'web') as surface, coalesce(s.method, 'email') as method, ${sourceIn(sql)} as source,
+				coalesce(s.medium, '') as medium,
 				(select count(*) from social_accounts a join workspace_members m on m.workspace_id = a.workspace_id
 				  where m.user_id = u.id and a.is_active)::int as channels,
 				(select string_agg(distinct a.platform, ',') from social_accounts a
@@ -123,7 +178,8 @@ export async function listCustomers(query: CustomerQuery) {
 				  where m.user_id = u.id and a.is_active) as networks,
 				(select count(*) from publications p where p.created_by = u.id and p.status = 'published')::int as posts,
 				(count(*) over ())::int as total
-			from users u where ${matches} and ${onPlan} and ${belongs}
+			from users u left join user_sign_ups s on s.user_id = u.id
+			where ${matches} and ${onPlan} and ${belongs} and ${via} and ${from}
 		) customers
 		order by ${order}
 		limit ${query.size} offset ${(query.page - 1) * query.size}`;
@@ -144,7 +200,7 @@ export async function loadCustomer(id: string, postsPage: number) {
 	const at = sql`coalesce(case when r.status = 'published' then r.published_at end, p.actual_run_at, r.updated_at)`;
 	const [users, organizations, workspaces, channels, posts, sessions, results] = await Promise.all([
 		sql<
-			{
+			(SignUp & {
 				id: string;
 				email: string;
 				display_name: string;
@@ -157,20 +213,26 @@ export async function loadCustomer(id: string, postsPage: number) {
 				is_admin: boolean;
 				last_active_at: Date | null;
 				second_step: boolean;
-				google: boolean;
+				providers: string[];
+				campaign: string;
+				landing_page: string;
+				country: string;
 				published: number;
 				failed: number;
-			}[]
+			})[]
 		>`
 			select u.id, u.email::text, u.display_name, u.avatar_url, u.email_verified_at, u.created_at, u.disabled_at,
 				u.deletion_requested_at, u.deletion_refusal, u.is_admin, ${lastActive(sql)} as last_active_at,
 				(u.totp_enabled_at is not null or u.passkey_enabled_at is not null) as second_step,
-				exists (select 1 from user_identities i where i.user_id = u.id) as google,
+				array(select distinct i.provider_id from user_identities i where i.user_id = u.id order by 1) as providers,
+				coalesce(s.surface, 'web') as surface, coalesce(s.method, 'email') as method, ${sourceIn(sql)} as source,
+				coalesce(s.medium, '') as medium, coalesce(s.campaign, '') as campaign,
+				coalesce(s.landing_page, '') as landing_page, coalesce(s.country, '') as country,
 				(select count(*) from renditions r join publications p on p.id = r.publication_id
 				  where p.created_by = u.id and r.status = 'published')::int as published,
 				(select count(*) from renditions r join publications p on p.id = r.publication_id
 				  where p.created_by = u.id and r.status = 'failed')::int as failed
-			from users u where u.id = ${id}`,
+			from users u left join user_sign_ups s on s.user_id = u.id where u.id = ${id}`,
 		sql<
 			(PlanRow & {
 				id: string;
@@ -185,7 +247,7 @@ export async function loadCustomer(id: string, postsPage: number) {
 			})[]
 		>`
 			select o.id, o.name, m.role, p.plan, p.channels, p.billing_cycle, p.trial_started_at, p.trial_ends_at,
-				p.paddle_customer_id, p.paddle_subscription_id, p.subscription_status, p.renews_at, p.ends_at,
+				p.paddle_customer_id, p.subscription_store, p.subscription_status, p.renews_at, p.ends_at,
 				(select count(*) from social_accounts a join workspaces w on w.id = a.workspace_id
 				  where w.organization_id = o.id and a.is_active)::int as used_channels,
 				(select count(*) from organization_members x where x.organization_id = o.id)::int as members
@@ -276,7 +338,7 @@ export async function loadCustomer(id: string, postsPage: number) {
 			...row,
 			in_effect: planInEffect(row),
 			limit: channelLimit(row),
-			through_paddle: isPaidThroughPaddle(row)
+			store: boughtIn(row)
 		})),
 		workspaces: [...workspaces],
 		channels: [...channels],
@@ -293,7 +355,7 @@ export interface PlanChange {
 }
 
 /**
- * Gives an organization a plan. Refuses while Paddle collects for one, because the next Paddle
+ * Gives an organization a plan. Refuses while a customer pays for one, because the store's next
  * message would overwrite the change and the customer would keep paying for the old plan.
  */
 export async function givePlan(
@@ -304,10 +366,10 @@ export async function givePlan(
 	const channels = change.plan === 'free' ? 0 : Math.max(change.channels, 1);
 	return sql.begin(async (tx) => {
 		const [organization] = await tx<(PlanRow & { name: string })[]>`
-			select o.name, p.plan, p.channels, p.billing_cycle, p.trial_ends_at, p.paddle_subscription_id, p.subscription_status
+			select o.name, p.plan, p.channels, p.billing_cycle, p.trial_ends_at, p.subscription_store, p.subscription_status
 			from organizations o left join organization_plans p on p.organization_id = o.id
 			where o.id = ${organizationId}`;
-		if (!organization || isPaidThroughPaddle(organization)) return null;
+		if (!organization || boughtIn(organization)) return null;
 		await tx`
 			insert into organization_plans (organization_id, plan, channels, billing_cycle, updated_at)
 			values (${organizationId}, ${change.plan}, ${channels}, ${change.cycle}, now())
@@ -389,10 +451,11 @@ export async function requestDeletion(
 		}
 		if (user.is_admin) return { refusal: 'administrator' };
 		const plans = await tx<PlanRow[]>`
-			select p.plan, p.channels, p.billing_cycle, p.trial_ends_at, p.paddle_subscription_id, p.subscription_status
+			select p.plan, p.channels, p.billing_cycle, p.trial_ends_at, p.subscription_store, p.subscription_status
 			from organization_members m join organization_plans p on p.organization_id = m.organization_id
 			where m.user_id = ${userId} and m.role = 'owner'`;
-		if (plans.some(isPaidThroughPaddle)) return { refusal: 'active_billing' };
+		// A phone's store cancels only for the person who bought there, and must not keep them here.
+		if (plans.some((plan) => boughtIn(plan) === 'paddle')) return { refusal: 'active_billing' };
 		await tx`
 			update users set deletion_requested_at = now(), deletion_refusal = '',
 				disabled_at = coalesce(disabled_at, now())

@@ -3,7 +3,16 @@
 	import { page } from '$app/state';
 	import { address } from '#lib/address.ts';
 	import { ago, number, percent, short, useClock } from '#lib/format.ts';
-	import { PLAN_NAMES, PLANS } from '#lib/plans.ts';
+	import { PLAN_NAMES, PLANS, STORE_NAMES } from '#lib/plans.ts';
+	import {
+		METHOD_NAMES,
+		METHODS,
+		signUpLine,
+		sourceName,
+		sourceOfKey,
+		SURFACE_NAMES,
+		SURFACES
+	} from '#lib/sign-ups.ts';
 	import Avatar from '#lib/ui/avatar.svelte';
 	import Badge from '#lib/ui/badge.svelte';
 	import Empty from '#lib/ui/empty.svelte';
@@ -32,7 +41,19 @@
 		void goto(address(to.url, { deleted: null }), { replace: true, reset: false });
 	});
 
-	const filtered = $derived(Boolean(data.query.search || data.query.plan || data.query.state));
+	const filtered = $derived(
+		Boolean(
+			data.query.search ||
+			data.query.plan ||
+			data.query.state ||
+			data.query.via ||
+			data.query.source
+		)
+	);
+	const sourceOption = (key: string) => {
+		const from = sourceOfKey(key);
+		return { value: key, label: from ? sourceName(from.source, from.medium) : key };
+	};
 	const counts = $derived(data.counts);
 	const ofAll = (n: number) =>
 		counts.everyone ? `${percent(n, counts.everyone)} of customers` : 'No customer yet';
@@ -50,9 +71,9 @@
 			note: ofAll(counts.everyone - counts.silent)
 		},
 		{
-			label: 'Above the Free plan',
-			value: short(counts.above_free),
-			href: '/billing',
+			label: 'Paying',
+			value: short(counts.paying),
+			href: '/billing?group=paying',
 			note: counts.trial
 				? `${number(counts.trial)} more ${counts.trial === 1 ? 'is' : 'are'} on a trial`
 				: 'Nobody is on a trial'
@@ -73,6 +94,7 @@
 			name="state"
 			options={[
 				{ value: '', label: 'All', count: counts.everyone },
+				{ value: 'paying', label: 'Paying', count: counts.paying },
 				{ value: 'active', label: 'Active', count: counts.active },
 				{ value: 'silent', label: 'Never posted', count: counts.silent },
 				{ value: 'disabled', label: 'Disabled', count: counts.disabled, bad: true }
@@ -96,6 +118,29 @@
 				]}
 			/>
 			<Select
+				label="Signed up on or with"
+				hideLabel
+				class="max-sm:flex-1 sm:w-38"
+				value={data.query.via}
+				onpick={(via) => choose('via', via)}
+				options={[
+					{ value: '', label: 'Any sign-up' },
+					...SURFACES.map((surface) => ({ value: surface, label: SURFACE_NAMES[surface] })),
+					...METHODS.map((method) => ({ value: method, label: `With ${METHOD_NAMES[method]}` }))
+				]}
+			/>
+			<Select
+				label="Came from"
+				hideLabel
+				class="max-sm:flex-1 sm:w-38"
+				value={data.query.source}
+				onpick={(source) => choose('source', source)}
+				options={[
+					{ value: '', label: 'Every source' },
+					...[...new Set([...data.sources, data.query.source])].filter(Boolean).map(sourceOption)
+				]}
+			/>
+			<Select
 				label="Order"
 				hideLabel
 				class="max-sm:flex-1 sm:w-42"
@@ -115,10 +160,11 @@
 			columns={[
 				{ label: 'Customer' },
 				{ label: 'Plan' },
+				{ label: 'Pays in', class: 'max-sm:hidden' },
+				{ label: 'Signed up', class: 'max-lg:hidden' },
 				{ label: 'Channels', class: 'max-md:hidden' },
 				{ label: 'Posts', end: true, class: 'max-md:hidden' },
-				{ label: 'Last active', class: 'max-sm:hidden xl:ps-10!' },
-				{ label: 'Joined', class: 'max-xl:hidden' }
+				{ label: 'Last active', class: 'max-sm:hidden xl:ps-10!' }
 			]}
 		>
 			{#each data.customers as customer (customer.id)}
@@ -148,6 +194,23 @@
 							<PlanBadge plan={customer.plan} />
 						{/if}
 					</td>
+					<td class="whitespace-nowrap max-sm:hidden">
+						{#if customer.store}
+							{STORE_NAMES[customer.store]}
+						{:else}
+							<span class="text-ink-3">
+								{customer.plan === 'free' || customer.plan === 'trial' ? 'Not yet' : 'Given by you'}
+							</span>
+						{/if}
+					</td>
+					<td class="max-lg:hidden">
+						<span class="block whitespace-nowrap">
+							{SURFACE_NAMES[customer.surface]}, {clock.day(customer.created_at)}
+						</span>
+						<span class="block max-w-56 truncate text-[0.8rem] text-ink-3">
+							{signUpLine(customer.method, customer.source, customer.medium)}
+						</span>
+					</td>
 					<td class="max-md:hidden">
 						<span class="flex items-center gap-3">
 							<span class="w-5 text-end tabular-nums">{number(customer.channels)}</span>
@@ -158,9 +221,6 @@
 					<td class="whitespace-nowrap text-ink-2 max-sm:hidden xl:ps-10!">
 						{customer.last_active_at ? ago(customer.last_active_at) : 'Never'}
 					</td>
-					<td class="whitespace-nowrap text-ink-2 max-xl:hidden">
-						{clock.day(customer.created_at)}
-					</td>
 				</tr>
 			{/each}
 		</Table>
@@ -170,7 +230,7 @@
 			title={filtered ? 'Nobody matches' : 'No customer yet'}
 			note={
 				filtered
-					? 'Try another name, group or plan.'
+					? 'Try another name, group, plan or source.'
 					: 'Customers appear here as soon as they create an account.'
 			}
 		/>
