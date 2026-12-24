@@ -214,36 +214,56 @@ for (let index = 0; index < CUSTOMERS; index++) {
 	});
 	rows.members!.push({ organization_id: organization, user_id: user, role: 'owner' });
 	const luck = random();
-	if (luck < 0.16) {
+	const plan = pick(['essentials', 'essentials', 'essentials', 'team', 'team', 'agency']);
+	const store = surface === 'web' ? 'paddle' : surface === 'ios' ? 'app_store' : 'google_play';
+	const nothing = { channels: 0, billing_cycle: 'monthly', renews_at: null, ends_at: null };
+	const bought = {
+		...nothing,
+		organization_id: organization,
+		plan,
+		billing_cycle: random() < 0.4 ? 'yearly' : 'monthly',
+		trial_started_at: at(joined),
+		trial_ends_at: null,
+		subscription_store: store,
+		subscription_status: 'active'
+	};
+	const ended = { plan: 'free', subscription_status: 'canceled' };
+	if (!FEW && index % 40 === 3) {
+		// Given from the console, the first with more channels than the package has.
 		rows.plans!.push({
-			organization_id: organization,
-			plan: luck < 0.07 ? 'team' : 'essentials',
-			channels: 2 + Math.floor(random() * 14),
-			billing_cycle: random() < 0.4 ? 'yearly' : 'monthly',
+			...bought,
+			channels: index === 3 ? 25 : 0,
+			plan: index === 3 ? 'team' : plan,
 			trial_started_at: null,
-			trial_ends_at: null,
-			subscription_store:
-				luck >= 0.15
-					? ''
-					: surface === 'web'
-						? 'paddle'
-						: surface === 'ios'
-							? 'app_store'
-							: 'google_play',
-			subscription_status: luck < 0.15 ? (luck < 0.01 ? 'past_due' : 'active') : '',
-			renews_at: luck < 0.15 ? at(-random() * 30) : null
-		});
-	} else if (joined < 14 && luck < 0.7) {
-		rows.plans!.push({
-			organization_id: organization,
-			plan: 'free',
-			channels: 0,
-			billing_cycle: 'monthly',
-			trial_started_at: at(joined),
-			trial_ends_at: at(joined - 14),
 			subscription_store: '',
-			subscription_status: '',
-			renews_at: null
+			subscription_status: ''
+		});
+	} else if (!FEW && joined < 14) {
+		// Still in the trial: most gave a card, some of them cancelled, some tried without one.
+		const over = at(joined - 14);
+		if (luck < 0.45) {
+			const canceled = luck < 0.1;
+			rows.plans!.push({
+				...bought,
+				subscription_status: 'trialing',
+				[canceled ? 'ends_at' : 'renews_at']: over
+			});
+		} else if (luck < 0.55) {
+			rows.plans!.push({
+				...bought,
+				...nothing,
+				plan: 'free',
+				trial_ends_at: over,
+				subscription_store: '',
+				subscription_status: ''
+			});
+		}
+	} else if (luck < 0.3) {
+		const pays = luck < 0.12;
+		rows.plans!.push({
+			...bought,
+			...(pays ? { renews_at: at(-random() * 30) } : ended),
+			...(luck < 0.01 ? { subscription_status: 'past_due' } : {})
 		});
 	}
 	const workspace = `workspace-${index}`;

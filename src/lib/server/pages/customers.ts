@@ -2,7 +2,11 @@ import { env } from 'cloudflare:workers';
 import {
 	boughtIn,
 	channelLimit,
+	PACKAGES,
 	planInEffect,
+	trialOf,
+	trialOver,
+	type PackageId,
 	type PlanId,
 	type PlanRow,
 	type Store
@@ -49,15 +53,25 @@ export const sourceIn = (sql: Business) => sql`
 	(case when s.source is null and s.surface = 'ios' then 'app-store'
 	      when s.source is null and s.surface = 'android' then 'google-play' else s.source end)`;
 
-/** The plan in effect of the organizations a person owns, best one first. */
+/** Whether the Free plan had ended when the organization o was made. */
+const freeEnded = (sql: Business) =>
+	sql`coalesce(o.created_at >= ${env.FREE_PLAN_ENDS || null}::timestamptz, false)`;
+
+/** The columns of a PlanRow, from an organization o and its plan p. */
+export const planColumns = (sql: Business) => sql`
+	p.plan, p.channels, p.billing_cycle, p.trial_started_at, p.trial_ends_at, p.subscription_store,
+	p.subscription_status, p.renews_at, p.ends_at, ${freeEnded(sql)} as free_ended`;
+
+/** The plan in effect of the organizations a person owns, the largest one, as planInEffect does. */
 export const planOf = (sql: Business) => sql`
-	(select case when max(rank) = 3 then 'team' when max(rank) = 2 then 'essentials'
-	             when max(rank) = 1 then 'trial' else 'free' end
+	(select coalesce((array['none', 'free', 'trial', 'essentials', 'team', 'agency'])[max(rank)], 'free')
 	 from (
-		select case p.plan when 'team' then 3 when 'essentials' then 2
-		       else case when p.trial_ends_at > now() then 1 else 0 end end as rank
-		from organization_members m
-		left join organization_plans p on p.organization_id = m.organization_id
+		select case when p.plan <> 'free' and p.subscription_status = 'trialing' then 3
+		            when p.plan = 'agency' then 6 when p.plan = 'team' then 5 when p.plan = 'essentials' then 4
+		            when p.trial_ends_at > now() then 3
+		            when ${freeEnded(sql)} then 1 else 2 end as rank
+		from organization_members m join organizations o on o.id = m.organization_id
+		left join organization_plans p on p.organization_id = o.id
 		where m.user_id = u.id and m.role = 'owner'
 	 ) ranked)`;
 
@@ -69,8 +83,12 @@ const storeOf = (sql: Business) => sql`
 	   and p.subscription_status in ('active', 'trialing', 'past_due')
 	 order by p.plan desc limit 1)`;
 
-/** Whether a person's own organization pays now. */
-export const paysNow = (sql: Business) => sql`(${storeOf(sql)} is not null)`;
+/** Whether a person's own organization pays now. A trial with a card does not yet. */
+export const paysNow = (sql: Business) => sql`
+	exists (select 1 from organization_members m
+	 join organization_plans p on p.organization_id = m.organization_id
+	 where m.user_id = u.id and m.role = 'owner' and p.subscription_store <> ''
+	   and p.subscription_status in ('active', 'past_due'))`;
 
 const lastActive = (sql: Business) => sql`
 	(select max(coalesce(s.last_used_at, s.created_at)) from user_sessions s where s.user_id = u.id)`;
@@ -238,16 +256,12 @@ export async function loadCustomer(id: string, postsPage: number) {
 				id: string;
 				name: string;
 				role: string;
-				trial_started_at: Date | null;
-				renews_at: Date | null;
-				ends_at: Date | null;
 				paddle_customer_id: string | null;
 				used_channels: number;
 				members: number;
 			})[]
 		>`
-			select o.id, o.name, m.role, p.plan, p.channels, p.billing_cycle, p.trial_started_at, p.trial_ends_at,
-				p.paddle_customer_id, p.subscription_store, p.subscription_status, p.renews_at, p.ends_at,
+			select o.id, o.name, m.role, p.paddle_customer_id, ${planColumns(sql)},
 				(select count(*) from social_accounts a join workspaces w on w.id = a.workspace_id
 				  where w.organization_id = o.id and a.is_active)::int as used_channels,
 				(select count(*) from organization_members x where x.organization_id = o.id)::int as members
@@ -337,6 +351,8 @@ export async function loadCustomer(id: string, postsPage: number) {
 		organizations: organizations.map((row) => ({
 			...row,
 			in_effect: planInEffect(row),
+			trial_of: trialOf(row),
+			trial_over: trialOver(row),
 			limit: channelLimit(row),
 			store: boughtIn(row)
 		})),
@@ -349,7 +365,8 @@ export async function loadCustomer(id: string, postsPage: number) {
 }
 
 export interface PlanChange {
-	plan: 'free' | 'essentials' | 'team';
+	plan: PackageId | 'free';
+	/** Counts when it is more than the package has. */
 	channels: number;
 	cycle: 'monthly' | 'yearly';
 }
@@ -361,22 +378,24 @@ export interface PlanChange {
 export async function givePlan(
 	organizationId: string,
 	change: PlanChange
-): Promise<{ name: string } | null> {
+): Promise<{ name: string; plan: PlanId } | null> {
 	const sql = await business();
-	const channels = change.plan === 'free' ? 0 : Math.max(change.channels, 1);
+	const own = change.plan === 'free' ? Infinity : PACKAGES[change.plan].channels;
+	const granted = change.channels > own ? change.channels : 0;
 	return sql.begin(async (tx) => {
 		const [organization] = await tx<(PlanRow & { name: string })[]>`
-			select o.name, p.plan, p.channels, p.billing_cycle, p.trial_ends_at, p.subscription_store, p.subscription_status
+			select o.name, ${planColumns(sql)}
 			from organizations o left join organization_plans p on p.organization_id = o.id
 			where o.id = ${organizationId}`;
 		if (!organization || boughtIn(organization)) return null;
 		await tx`
 			insert into organization_plans (organization_id, plan, channels, billing_cycle, updated_at)
-			values (${organizationId}, ${change.plan}, ${channels}, ${change.cycle}, now())
+			values (${organizationId}, ${change.plan}, ${granted}, ${change.cycle}, now())
 			on conflict (organization_id) do update set
 				plan = excluded.plan, channels = excluded.channels, billing_cycle = excluded.billing_cycle,
 				updated_at = excluded.updated_at`;
-		return { name: organization.name };
+		const { name, free_ended } = organization;
+		return { name, plan: change.plan === 'free' && free_ended ? 'none' : change.plan };
 	});
 }
 
@@ -451,8 +470,9 @@ export async function requestDeletion(
 		}
 		if (user.is_admin) return { refusal: 'administrator' };
 		const plans = await tx<PlanRow[]>`
-			select p.plan, p.channels, p.billing_cycle, p.trial_ends_at, p.subscription_store, p.subscription_status
-			from organization_members m join organization_plans p on p.organization_id = m.organization_id
+			select ${planColumns(sql)}
+			from organization_members m join organizations o on o.id = m.organization_id
+			join organization_plans p on p.organization_id = o.id
 			where m.user_id = ${userId} and m.role = 'owner'`;
 		// A phone's store cancels only for the person who bought there, and must not keep them here.
 		if (plans.some((plan) => boughtIn(plan) === 'paddle')) return { refusal: 'active_billing' };

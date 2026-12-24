@@ -14,7 +14,7 @@
 			<span class="shrink-0 text-[0.8rem] text-ink-3">
 				{stores[store].customers ? `${number(stores[store].customers)} paying` : 'Nobody yet'}
 			</span>
-			<span class="min-w-14 text-end font-medium tabular-nums">{money(stores[store].revenue)}</span>
+			<span class="min-w-10 text-end font-medium tabular-nums">{money(stores[store].revenue)}</span>
 		</li>
 	{/each}
 </ul>

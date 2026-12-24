@@ -1,5 +1,5 @@
 import { error, fail, redirect, type Actions, type RequestEvent } from '@sveltejs/kit';
-import { PLAN_NAMES } from '#lib/plans.ts';
+import { PACKAGES, packageOf, PLAN_NAMES } from '#lib/plans.ts';
 import { deletedHere, record } from '#lib/server/events.ts';
 import {
 	extendTrial,
@@ -28,9 +28,10 @@ export async function load({ params, url }) {
 }
 
 function planChange(form: FormData): PlanChange | null {
-	const plan = form.get('plan');
-	const channels = Number(form.get('channels') ?? 1);
-	if (plan !== 'free' && plan !== 'essentials' && plan !== 'team') return null;
+	const asked = String(form.get('plan') ?? '');
+	const plan = asked === 'free' ? asked : packageOf(asked);
+	const channels = Number(form.get('channels') ?? 0);
+	if (!plan) return null;
 	if (!Number.isInteger(channels) || channels < 0 || channels > 1000) return null;
 	return { plan, channels, cycle: form.get('cycle') === 'yearly' ? 'yearly' : 'monthly' };
 }
@@ -62,23 +63,28 @@ export const actions: Actions = {
 		const form = await event.request.formData();
 		const id = String(form.get('organization') ?? '');
 		const change = planChange(form);
-		if (!change) return fail(400, { error: 'Choose a plan and between 1 and 1,000 channels.' });
+		if (!change) return fail(400, { error: 'Choose a plan and at most 1,000 channels.' });
 		const organization = await givePlan(id, change);
 		if (!organization) {
-			return fail(409, { error: 'Paddle collects for this plan. Change the subscription there.' });
+			return fail(409, { error: 'A subscription runs. Change it where it was bought.' });
 		}
-		const name = PLAN_NAMES[change.plan];
+		const name = PLAN_NAMES[organization.plan];
 		const detail =
 			change.plan === 'free'
 				? name
-				: `${name}, ${change.channels} ${change.channels === 1 ? 'channel' : 'channels'}`;
+				: `${name}, ${Math.max(PACKAGES[change.plan].channels, change.channels)} channels`;
 		await record(event.locals.admin, visitorOf(event), {
 			action: 'plan-given',
 			target: organization.name,
 			targetId: event.params.id ?? '',
 			detail
 		});
-		return { done: `${organization.name} is now on ${detail}.` };
+		return {
+			done:
+				organization.plan === 'none'
+					? `${organization.name} has no plan now.`
+					: `${organization.name} is now on ${detail}.`
+		};
 	},
 
 	trial: async (event) => {

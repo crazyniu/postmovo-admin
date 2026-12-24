@@ -4,12 +4,16 @@
 
 	let { counts }: { counts: Record<PlanId, number> } = $props();
 	const colors: Record<PlanId, string> = {
+		agency: 'var(--chart-4)',
 		team: 'var(--chart-1)',
 		essentials: 'var(--chart-2)',
 		trial: 'var(--chart-3)',
-		free: 'var(--chart-rest)'
+		free: 'var(--chart-rest)',
+		none: 'var(--ink-3)'
 	};
 	const all = $derived(PLANS.reduce((sum, plan) => sum + counts[plan], 0));
+	/** Nobody is without a plan before the Free plan has ended. */
+	const shown = $derived(PLANS.filter((plan) => plan !== 'none' || counts.none > 0));
 </script>
 
 <div class="flex h-2.5 gap-[2px]" aria-hidden="true">
@@ -23,7 +27,7 @@
 	{/each}
 </div>
 <ul class="mt-4 space-y-3">
-	{#each PLANS as plan (plan)}
+	{#each shown as plan (plan)}
 		<li class="flex items-center gap-2.5">
 			<span class="size-2.5 rounded-[3px]" style="background: {colors[plan]}"></span>
 			<a href="/customers?plan={plan}" class="flex-1 text-ink-2 hover:text-ink">

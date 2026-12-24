@@ -2,9 +2,11 @@ import { env } from 'cloudflare:workers';
 import {
 	boughtIn,
 	monthlyRevenue,
+	pays,
 	planInEffect,
 	PLANS,
 	STORES,
+	trialOver,
 	type PlanId,
 	type PlanRow,
 	type Store
@@ -12,7 +14,7 @@ import {
 import { METHODS, SURFACES, type Method, type Surface } from '#lib/sign-ups.ts';
 import { business } from '../business.ts';
 import { daysOf, fillDays, type Period } from '../period.ts';
-import { paysNow, planOf, sourceIn, type SignUp } from './customers.ts';
+import { paysNow, planColumns, planOf, sourceIn, type SignUp } from './customers.ts';
 
 /** How many people did something, and how many of them pay. */
 export interface Share {
@@ -104,7 +106,7 @@ export async function loadOverview(period: Period) {
 		sql<{ platform: string; n: number }[]>`
 			select platform, count(*)::int as n from social_accounts where is_active group by 1 order by 2 desc, 1`,
 		sql<PlanRow[]>`
-			select p.plan, p.channels, p.billing_cycle, p.trial_ends_at, p.subscription_store, p.subscription_status
+			select ${planColumns(sql)}
 			from organizations o left join organization_plans p on p.organization_id = o.id`,
 		sql<
 			(SignUp & {
@@ -148,15 +150,11 @@ export async function loadOverview(period: Period) {
 	for (const row of plans) {
 		const plan = planInEffect(row);
 		byPlan[plan] += 1;
-		if (plan === 'trial' && new Date(row.trial_ends_at!).getTime() < soon) ending += 1;
+		if (plan === 'trial' && new Date(trialOver(row)!).getTime() < soon) ending += 1;
 		const store = boughtIn(row);
-		if (!store) continue;
+		if (!store || !pays(row)) continue;
 		byStore[store].customers += 1;
-		byStore[store].revenue += monthlyRevenue(
-			row.plan ?? '',
-			row.channels ?? 0,
-			row.billing_cycle ?? ''
-		);
+		byStore[store].revenue += monthlyRevenue(row);
 	}
 	const paying = STORES.reduce((all, store) => all + byStore[store].customers, 0);
 	const revenue = STORES.reduce((all, store) => all + byStore[store].revenue, 0);

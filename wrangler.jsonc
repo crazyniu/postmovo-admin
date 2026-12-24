@@ -25,6 +25,9 @@
 	"observability": { "enabled": true },
 	"vars": {
 		"TIME_ZONE": "Asia/Taipei",
-		"WATCHED": "App https://app.postmovo.com/api/v1/version,Website https://postmovo.com/,Docs https://postmovo.com/docs/"
+		"WATCHED": "App https://app.postmovo.com/api/v1/version,Website https://postmovo.com/,Docs https://postmovo.com/docs/",
+		// The moment new accounts stopped getting the Free plan, as in the app's own setting
+		// POSTMOVO_FREE_PLAN_ENDS. Empty while they still do.
+		"FREE_PLAN_ENDS": ""
 	}
 }

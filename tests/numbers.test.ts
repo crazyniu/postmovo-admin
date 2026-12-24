@@ -5,6 +5,9 @@ import {
 	channelLimit,
 	monthlyRevenue,
 	planInEffect,
+	stayed,
+	trialOf,
+	trialOver,
 	type PlanRow
 } from '../src/lib/plans.ts';
 
@@ -15,46 +18,84 @@ const row = (values: Partial<PlanRow>): PlanRow => ({
 	plan: 'free',
 	channels: 0,
 	billing_cycle: 'monthly',
+	trial_started_at: null,
 	trial_ends_at: null,
 	subscription_store: null,
 	subscription_status: null,
+	renews_at: null,
+	ends_at: null,
+	free_ended: false,
 	...values
 });
+const now = Date.parse('2027-02-01T00:00:00Z');
+const bought = (values: Partial<PlanRow>): PlanRow =>
+	row({ plan: 'team', subscription_store: 'paddle', subscription_status: 'active', ...values });
 
 describe('plans', () => {
-	test('each channel is counted at the rate of its place', () => {
-		expect(monthlyRevenue('essentials', 1, 'monthly')).toBe(6);
-		expect(monthlyRevenue('essentials', 12, 'monthly')).toBe(10 * 6 + 2 * 4);
-		expect(monthlyRevenue('team', 60, 'monthly')).toBe(10 * 12 + 15 * 4 + 25 * 3 + 10 * 2);
-		expect(monthlyRevenue('team', 6, 'yearly')).toBe(60);
-		expect(monthlyRevenue('free', 3, 'monthly')).toBe(0);
+	test('a package brings its price, a year ten months of it', () => {
+		expect(monthlyRevenue(bought({ plan: 'essentials' }))).toBe(19);
+		expect(monthlyRevenue(bought({ plan: 'team', channels: 40 }))).toBe(39);
+		expect(monthlyRevenue(bought({ plan: 'agency', billing_cycle: 'yearly' }))).toBe(82.5);
+		expect(monthlyRevenue(bought({ subscription_status: 'past_due' }))).toBe(39);
 	});
-	test('a paid plan outranks a trial, and an ended trial is Free', () => {
-		const now = Date.parse('2026-12-23T00:00:00Z');
-		expect(planInEffect(row({ trial_ends_at: '2026-12-24T00:00:00Z' }), now)).toBe('trial');
-		expect(planInEffect(row({ trial_ends_at: '2026-12-22T00:00:00Z' }), now)).toBe('free');
-		expect(
-			planInEffect(row({ plan: 'essentials', trial_ends_at: '2026-12-24T00:00:00Z' }), now)
-		).toBe('essentials');
+	test('a trial and a plan that was given or cancelled bring no money', () => {
+		expect(monthlyRevenue(bought({ subscription_status: 'trialing' }))).toBe(0);
+		expect(monthlyRevenue(bought({ subscription_status: 'canceled' }))).toBe(0);
+		expect(monthlyRevenue(row({ plan: 'agency', subscription_store: '' }))).toBe(0);
+	});
+	test('a trial is one with or without a card', () => {
+		const card = bought({
+			plan: 'essentials',
+			subscription_status: 'trialing',
+			renews_at: '2027-02-09T00:00:00Z'
+		});
+		expect(planInEffect(card, now)).toBe('trial');
+		expect(trialOf(card)).toBe('essentials');
+		expect(trialOver(card)).toBe('2027-02-09T00:00:00Z');
+		const free = row({ trial_ends_at: '2027-02-03T00:00:00Z' });
+		expect(planInEffect(free, now)).toBe('trial');
+		expect(trialOf(free)).toBe('team');
+		expect(trialOver(free)).toBe('2027-02-03T00:00:00Z');
+	});
+	test('without a package an organization is on Free, or on nothing once that plan ended', () => {
 		expect(planInEffect(row({ plan: null }), now)).toBe('free');
+		expect(planInEffect(row({ trial_ends_at: '2027-01-30T00:00:00Z' }), now)).toBe('free');
+		expect(planInEffect(row({ free_ended: true }), now)).toBe('none');
+		expect(planInEffect(row({ plan: 'agency', free_ended: true }), now)).toBe('agency');
 	});
-	test('a trial has no channel limit, Free has three, a paid plan what was bought', () => {
-		const now = Date.parse('2026-12-23T00:00:00Z');
-		expect(channelLimit(row({ trial_ends_at: '2026-12-24T00:00:00Z' }), now)).toBeNull();
+	test('a plan connects its channels, or more when they were granted', () => {
+		expect(channelLimit(row({ free_ended: true }), now)).toBe(15);
 		expect(channelLimit(row({ channels: 9 }), now)).toBe(3);
-		expect(channelLimit(row({ plan: 'team', channels: 9 }), now)).toBe(9);
-		expect(channelLimit(row({ plan: 'essentials', channels: 0 }), now)).toBe(1);
+		expect(channelLimit(row({ trial_ends_at: '2027-02-03T00:00:00Z' }), now)).toBe(15);
+		expect(channelLimit(row({ plan: 'essentials' }), now)).toBe(5);
+		expect(channelLimit(row({ plan: 'essentials', channels: 8 }), now)).toBe(8);
+		expect(channelLimit(bought({ plan: 'agency', subscription_status: 'trialing' }), now)).toBe(
+			100
+		);
 	});
-	test('a plan that was given or cancelled brings no money', () => {
-		const paid = { plan: 'team', subscription_store: 'paddle' };
-		expect(boughtIn(row({ ...paid, subscription_status: 'active' }))).toBe('paddle');
-		expect(boughtIn(row({ ...paid, subscription_status: 'canceled' }))).toBeNull();
+	test('a subscription runs during its trial too, whichever store sold it', () => {
+		expect(boughtIn(bought({ subscription_status: 'trialing' }))).toBe('paddle');
+		expect(boughtIn(bought({ subscription_store: 'app_store' }))).toBe('app_store');
+		expect(boughtIn(bought({ subscription_status: 'canceled' }))).toBeNull();
 		expect(boughtIn(row({ plan: 'team', subscription_store: '' }))).toBeNull();
 	});
-	test('a plan bought in a phone app is paid too', () => {
-		const paid = { plan: 'team', subscription_status: 'past_due' };
-		expect(boughtIn(row({ ...paid, subscription_store: 'app_store' }))).toBe('app_store');
-		expect(boughtIn(row({ ...paid, subscription_store: 'google_play' }))).toBe('google_play');
+	test('who stayed is counted over the trials that ended in the last 30 days', () => {
+		const started = (date: string, values: Partial<PlanRow> = {}) =>
+			bought({ trial_started_at: `${date}T00:00:00Z`, ...values });
+		expect(
+			stayed(
+				[
+					started('2027-01-10'),
+					started('2027-01-05', { subscription_status: 'canceled', plan: 'free' }),
+					started('2027-01-15', { subscription_status: 'canceled', plan: 'free' }),
+					// Still running, long over, and one that never gave a card.
+					started('2027-01-25', { subscription_status: 'trialing' }),
+					started('2026-11-01'),
+					row({ trial_started_at: '2027-01-10T00:00:00Z' })
+				],
+				now
+			)
+		).toEqual({ ended: 3, pay: 1 });
 	});
 });
 
