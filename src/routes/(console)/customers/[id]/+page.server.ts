@@ -68,7 +68,7 @@ export const actions: Actions = {
 		if (!organization) {
 			return fail(409, { error: 'A subscription runs. Change it where it was bought.' });
 		}
-		const name = PLAN_NAMES[change.plan];
+		const name = PLAN_NAMES[organization.plan];
 		const detail =
 			change.plan === 'free'
 				? name
@@ -79,7 +79,12 @@ export const actions: Actions = {
 			targetId: event.params.id ?? '',
 			detail
 		});
-		return { done: `${organization.name} is now on ${detail}.` };
+		return {
+			done:
+				organization.plan === 'none'
+					? `${organization.name} has no plan now.`
+					: `${organization.name} is now on ${detail}.`
+		};
 	},
 
 	trial: async (event) => {

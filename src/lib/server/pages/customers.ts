@@ -378,7 +378,7 @@ export interface PlanChange {
 export async function givePlan(
 	organizationId: string,
 	change: PlanChange
-): Promise<{ name: string } | null> {
+): Promise<{ name: string; plan: PlanId } | null> {
 	const sql = await business();
 	const own = change.plan === 'free' ? Infinity : PACKAGES[change.plan].channels;
 	const granted = change.channels > own ? change.channels : 0;
@@ -394,7 +394,8 @@ export async function givePlan(
 			on conflict (organization_id) do update set
 				plan = excluded.plan, channels = excluded.channels, billing_cycle = excluded.billing_cycle,
 				updated_at = excluded.updated_at`;
-		return { name: organization.name };
+		const { name, free_ended } = organization;
+		return { name, plan: change.plan === 'free' && free_ended ? 'none' : change.plan };
 	});
 }
 
