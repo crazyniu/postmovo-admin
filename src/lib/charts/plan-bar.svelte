@@ -4,10 +4,12 @@
 
 	let { counts }: { counts: Record<PlanId, number> } = $props();
 	const colors: Record<PlanId, string> = {
+		agency: 'var(--chart-4)',
 		team: 'var(--chart-1)',
 		essentials: 'var(--chart-2)',
 		trial: 'var(--chart-3)',
-		free: 'var(--chart-rest)'
+		free: 'var(--chart-rest)',
+		none: 'var(--line-strong)'
 	};
 	const all = $derived(PLANS.reduce((sum, plan) => sum + counts[plan], 0));
 </script>

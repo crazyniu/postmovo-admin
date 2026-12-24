@@ -10,7 +10,14 @@
 	import Days from '#lib/charts/days.svelte';
 	import { ago, dayLabel, device, money, number, percent, short, useClock } from '#lib/format.ts';
 	import { networkName } from '#lib/networks.ts';
-	import { monthlyRevenue, STORE_NAMES } from '#lib/plans.ts';
+	import {
+		PACKAGES,
+		packageOf,
+		packagePrice,
+		PLAN_NAMES,
+		STORE_NAMES,
+		type PackageId
+	} from '#lib/plans.ts';
 	import { countryName, METHOD_NAMES, sourceName, SURFACE_NAMES } from '#lib/sign-ups.ts';
 	import Avatar from '#lib/ui/avatar.svelte';
 	import Badge from '#lib/ui/badge.svelte';
@@ -39,7 +46,7 @@
 	let dialog = $state<'plan' | 'trial' | 'sign-out' | 'access' | 'delete' | null>(null);
 	let chosen = $state<Organization | null>(null);
 	let plan = $state('free');
-	let channels = $state<number | string>(1);
+	let channels = $state<number | string>(0);
 	let cycle = $state('monthly');
 	let trialDays = $state<number | string>(14);
 	let typedEmail = $state<string | number>('');
@@ -47,10 +54,16 @@
 
 	function openPlan(organization: Organization) {
 		chosen = organization;
-		plan = organization.plan ?? 'free';
-		channels = Math.max(organization.channels ?? 0, organization.used_channels, 1);
+		pickPlan(organization.plan ?? 'free');
+		channels = Math.max(organization.channels ?? 0, own);
 		cycle = organization.billing_cycle ?? 'monthly';
 		dialog = 'plan';
+	}
+	/** The channels of the package in the dialog. */
+	const own = $derived(packageOf(plan) ? PACKAGES[plan as PackageId].channels : 0);
+	function pickPlan(next: string) {
+		plan = next;
+		channels = own;
 	}
 	function openTrial(organization: Organization) {
 		chosen = organization;
@@ -174,21 +187,23 @@
 
 	/** What the customer pays, or why nothing. */
 	function price(organization: Organization): string {
-		if (organization.in_effect === 'trial') {
-			return `Ends ${clock.day(organization.trial_ends_at!)}`;
-		}
-		if (organization.store) {
-			const amount = monthlyRevenue(
-				organization.plan ?? '',
-				organization.channels ?? 0,
-				organization.billing_cycle ?? ''
-			);
+		const trial = organization.in_effect === 'trial';
+		const over = trial ? clock.day(organization.trial_over!) : '';
+		const bought = packageOf(organization.plan);
+		if (organization.store && bought) {
+			if (trial && organization.ends_at) return `Canceled, ends ${over}`;
+			const amount = money(packagePrice(bought, organization.billing_cycle));
+			const each = organization.billing_cycle === 'yearly' ? 'a year' : 'a month';
 			const late = organization.subscription_status === 'past_due' ? ', payment overdue' : '';
 			const place =
 				organization.store === 'paddle'
 					? 'on the website'
 					: `in ${organization.store === 'app_store' ? 'the ' : ''}${STORE_NAMES[organization.store]}`;
-			return `Pays ${money(amount)} a month ${place}${late}`;
+			return `Pays ${amount} ${each} ${place}${trial ? ` from ${over}` : late}`;
+		}
+		if (trial) return `Ends ${over}, no card given`;
+		if (organization.in_effect === 'none') {
+			return organization.trial_started_at ? 'The plan ended' : 'Has not chosen one yet';
 		}
 		return organization.in_effect === 'free' ? 'Pays nothing' : 'Given by you, not paid';
 	}
@@ -210,7 +225,12 @@
 	{#snippet below()}
 		<span class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
 			{#if user.display_name}<span class="truncate">{user.email}</span>{/if}
-			{#if data.organizations[0]}<PlanBadge plan={data.organizations[0].in_effect} />{/if}
+			{#if data.organizations[0]}
+				<PlanBadge
+					plan={data.organizations[0].in_effect}
+					trialOf={data.organizations[0].trial_of}
+				/>
+			{/if}
 			{#if user.deletion_requested_at}
 				<Badge tone="bad">Being deleted</Badge>
 			{:else if user.disabled_at}
@@ -288,13 +308,11 @@
 				{const own = $derived(
 					data.workspaces.filter((row) => row.organization_id === organization.id)
 				)}
-				{const full = $derived(
-					organization.limit !== null && organization.used_channels > organization.limit
-				)}
+				{const full = $derived(organization.used_channels > organization.limit)}
 				<li class="flex flex-1 flex-col border-t border-line px-5 py-4 first:border-t-0 first:pt-0">
 					<p class="flex items-center gap-2.5">
 						<span class="min-w-0 flex-1 truncate font-medium">{organization.name}</span>
-						<PlanBadge plan={organization.in_effect} />
+						<PlanBadge plan={organization.in_effect} trialOf={organization.trial_of} />
 					</p>
 					<p class="mt-0.5 text-[0.8rem] text-ink-3">{price(organization)}</p>
 
@@ -302,34 +320,25 @@
 						<span class="text-ink-2">Channels</span>
 						<span class="tabular-nums">
 							<span class="font-medium">{number(organization.used_channels)}</span>
-							<span class="text-ink-3">
-								{organization.limit === null
-									? 'without a limit'
-									: `of ${number(organization.limit)}`}
-							</span>
+							<span class="text-ink-3">of {number(organization.limit)}</span>
 						</span>
 					</p>
-					{#if organization.limit !== null}
+					<span class="mt-1.5 block h-2 overflow-hidden rounded-full bg-sunken" aria-hidden="true">
 						<span
-							class="mt-1.5 block h-2 overflow-hidden rounded-full bg-sunken"
-							aria-hidden="true"
-						>
-							<span
-								class="block h-full rounded-full {full
-									? 'bg-[var(--chart-3)]'
-									: 'bg-[var(--chart-1)]'}"
-								style="width: {Math.min(
-									100,
-									(organization.used_channels / organization.limit) * 100
-								)}%"
-							></span>
-						</span>
-						{#if full}
-							<p class="mt-1.5 text-[0.8rem] text-warn">
-								{number(organization.used_channels - organization.limit)} locked until the plan
-								covers them
-							</p>
-						{/if}
+							class="block h-full rounded-full {full
+								? 'bg-[var(--chart-3)]'
+								: 'bg-[var(--chart-1)]'}"
+							style="width: {Math.min(
+								100,
+								(organization.used_channels / organization.limit) * 100
+							)}%"
+						></span>
+					</span>
+					{#if full}
+						<p class="mt-1.5 text-[0.8rem] text-warn">
+							{number(organization.used_channels - organization.limit)} locked until the plan covers
+							them
+						</p>
 					{/if}
 
 					<ul class="mt-4 space-y-1.5 text-[0.8rem]">
@@ -351,7 +360,7 @@
 					{:else if !organization.store}
 						<div class="mt-auto flex gap-2 pt-5">
 							<Button class="flex-1" onclick={() => openPlan(organization)}>Change plan</Button>
-							{#if organization.in_effect === 'free' || organization.in_effect === 'trial'}
+							{#if !packageOf(organization.plan)}
 								<Button class="flex-1" onclick={() => openTrial(organization)}>
 									{organization.in_effect === 'trial' ? 'Extend trial' : 'Give a trial'}
 								</Button>
@@ -511,20 +520,20 @@
 		<Select
 			label="Plan"
 			name="plan"
-			bind:value={plan}
+			value={plan}
+			onpick={pickPlan}
 			options={[
-				{ value: 'free', label: 'Free' },
-				{ value: 'essentials', label: 'Essentials' },
-				{ value: 'team', label: 'Team' }
+				{ value: 'free', label: chosen?.free_ended ? PLAN_NAMES.none : PLAN_NAMES.free },
+				...Object.keys(PACKAGES).map((id) => ({ value: id, label: PLAN_NAMES[id as PackageId] }))
 			]}
 		/>
-		{#if plan !== 'free'}
+		{#if own}
 			<Field
 				label="Channels"
-				hint="Channels past this number are locked until the plan covers them."
+				hint="{PLAN_NAMES[plan as PackageId]} has {number(own)}. Enter more to grant them."
 				name="channels"
 				type="number"
-				min="1"
+				min={own}
 				max="1000"
 				required
 				bind:value={channels}

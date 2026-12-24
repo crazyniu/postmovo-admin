@@ -1,7 +1,7 @@
 <script lang="ts">
 	import PlanBar from '#lib/charts/plan-bar.svelte';
 	import Stores from '#lib/charts/stores.svelte';
-	import { money, number, useClock } from '#lib/format.ts';
+	import { money, number, percent, useClock } from '#lib/format.ts';
 	import { STORE_NAMES } from '#lib/plans.ts';
 	import Badge from '#lib/ui/badge.svelte';
 	import Empty from '#lib/ui/empty.svelte';
@@ -18,8 +18,14 @@
 		{ label: 'Paying customers', value: number(data.counts.paying) },
 		{ label: 'Payments overdue', value: number(data.counts.overdue), bad: data.counts.overdue > 0 },
 		{ label: 'Trials running', value: number(data.byPlan.trial) },
-		{ label: 'Trials ending in 7 days', value: number(data.ending) }
+		{
+			label: 'Stayed after the trial',
+			value: data.stayed.ended
+				? `${percent(data.stayed.pay, data.stayed.ended)}, ${number(data.stayed.pay)} of ${number(data.stayed.ended)}`
+				: 'None ended yet'
+		}
 	]);
+	const each = (cycle: string | null) => (cycle === 'yearly' ? 'yearly' : 'monthly');
 </script>
 
 <Head title="Billing" />
@@ -33,7 +39,7 @@
 		<p class="mt-2 text-night-ink-2">
 			{data.counts.paying
 				? `${money(data.revenue * 12)} a year at today's subscriptions`
-				: 'Subscriptions count here as soon as a customer pays.'}
+				: 'A subscription counts here once its trial is over and it is paid.'}
 		</p>
 		<dl
 			class="mt-8 grid grid-cols-2 gap-x-6 gap-y-5 border-t border-night-line pt-5 sm:max-xl:grid-cols-4"
@@ -53,7 +59,7 @@
 
 	<Panel flush class="sm:col-span-2 xl:col-span-4">
 		<div class="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-			<h2 class="text-[0.95rem]">Plans above Free</h2>
+			<h2 class="text-[0.95rem]">Packages and trials</h2>
 			<Tabs
 				label="Group"
 				name="group"
@@ -68,7 +74,7 @@
 		</div>
 		{#if data.organizations.length}
 			<Table
-				label="Organizations on more than Free"
+				label="Organizations with a package or a trial"
 				columns={[
 					{ label: 'Organization' },
 					{ label: 'Plan' },
@@ -95,29 +101,29 @@
 								{row.email ?? 'No owner'}
 							</span>
 						</td>
-						<td><PlanBadge plan={row.in_effect} /></td>
+						<td><PlanBadge plan={row.in_effect} trialOf={row.trial_of} /></td>
 						<td class="max-md:hidden">
 							{#if row.subscription_status === 'past_due' && row.store}
 								<Badge tone="bad">Payment overdue</Badge>
 							{:else}
 								<span class="text-ink-2">
 									{row.store
-										? `${STORE_NAMES[row.store]}, ${row.billing_cycle === 'yearly' ? 'yearly' : 'monthly'}`
+										? `${STORE_NAMES[row.store]}, ${each(row.billing_cycle)}`
 										: row.in_effect === 'trial'
-											? 'Free trial'
+											? 'No card given'
 											: 'Given by you'}
 								</span>
 							{/if}
 						</td>
 						<td class="text-end tabular-nums max-xl:hidden">
-							{number(row.used_channels)}{row.in_effect === 'trial'
-								? ''
-								: ` of ${number(row.channels ?? 0)}`}
+							{number(row.used_channels)} of {number(row.limit)}
 						</td>
-						<td class="text-end tabular-nums">{row.store ? money(row.revenue) : ''}</td>
+						<td class="text-end tabular-nums">{row.revenue ? money(row.revenue) : ''}</td>
 						<td class="whitespace-nowrap text-ink-2 max-sm:hidden xl:ps-10!">
-							{#if row.in_effect === 'trial'}
-								Ends {clock.day(row.trial_ends_at!)}
+							{#if row.in_effect === 'trial' && row.store && !row.ends_at}
+								Pays {money(row.price)} on {clock.day(row.trial_over!)}
+							{:else if row.in_effect === 'trial'}
+								Ends {clock.day(row.trial_over!)}
 							{:else if row.ends_at}
 								Ends {clock.day(row.ends_at)}
 							{:else if row.renews_at}
@@ -133,7 +139,7 @@
 		{:else if data.query.group}
 			<Empty title="Nobody in this group" />
 		{:else}
-			<Empty title="Everyone is on Free" note="Trials and paid plans appear here." />
+			<Empty title="Nobody has a package yet" note="Trials and packages appear here." />
 		{/if}
 	</Panel>
 </div>

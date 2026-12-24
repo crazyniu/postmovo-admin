@@ -3,7 +3,7 @@
 	import { page } from '$app/state';
 	import { address } from '#lib/address.ts';
 	import { ago, number, percent, short, useClock } from '#lib/format.ts';
-	import { PLAN_NAMES, PLANS, STORE_NAMES } from '#lib/plans.ts';
+	import { PACKAGES, PLAN_NAMES, PLANS, STORE_NAMES } from '#lib/plans.ts';
 	import {
 		METHOD_NAMES,
 		METHODS,
@@ -199,7 +199,7 @@
 							{STORE_NAMES[customer.store]}
 						{:else}
 							<span class="text-ink-3">
-								{customer.plan === 'free' || customer.plan === 'trial' ? 'Not yet' : 'Given by you'}
+								{Object.hasOwn(PACKAGES, customer.plan) ? 'Given by you' : 'Not yet'}
 							</span>
 						{/if}
 					</td>

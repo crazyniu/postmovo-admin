@@ -24,6 +24,8 @@ declare module 'cloudflare:workers' {
 			FIRST_ADMIN?: string;
 			TIME_ZONE: string;
 			WATCHED: string;
+			/** When new accounts stopped getting the Free plan. Empty while they still do. */
+			FREE_PLAN_ENDS: string;
 		}
 	}
 }
