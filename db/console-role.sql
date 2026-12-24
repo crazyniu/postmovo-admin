@@ -31,7 +31,7 @@ grant select (id, workspace_id, platform, account_username, account_avatar_url, 
 grant select (id, workspace_id, created_by, status, creation_source, content_profile, scheduled_at, actual_run_at,
   created_at, updated_at) on publications to postmovo_console;
 grant select (id, publication_id, social_account_id, platform, output_profile, status, external_url, error_message,
-  error_kind, error_code, error_http_status, error_retryable, error_retry_at, created_at, updated_at)
+  error_kind, error_code, error_http_status, error_retryable, error_retry_at, created_at, updated_at, published_at)
   on renditions to postmovo_console;
 
 grant select (id, type, status, run_at, attempts, max_attempts, last_error, locked_at, created_at)
