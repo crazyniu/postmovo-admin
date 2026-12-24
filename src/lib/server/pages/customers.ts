@@ -141,7 +141,7 @@ export async function loadCustomer(id: string, postsPage: number) {
 	const zone = env.TIME_ZONE;
 	const days = daysOf(CHART_DAYS);
 	const from = sql`(${days[0]!}::date)::timestamp at time zone ${zone}`;
-	const at = sql`coalesce(p.actual_run_at, r.updated_at)`;
+	const at = sql`coalesce(case when r.status = 'published' then r.published_at end, p.actual_run_at, r.updated_at)`;
 	const [users, organizations, workspaces, channels, posts, sessions, results] = await Promise.all([
 		sql<
 			{
@@ -235,7 +235,7 @@ export async function loadCustomer(id: string, postsPage: number) {
 			}[]
 		>`
 			select r.id, r.platform, r.status, r.error_message, r.external_url, w.name as workspace,
-				coalesce(p.actual_run_at, p.scheduled_at, r.updated_at) as at, (count(*) over ())::int as total
+				coalesce(case when r.status = 'published' then r.published_at end, p.actual_run_at, p.scheduled_at, r.updated_at) as at, (count(*) over ())::int as total
 			from renditions r join publications p on p.id = r.publication_id join workspaces w on w.id = p.workspace_id
 			where p.created_by = ${id} and r.status <> 'draft'
 			order by at desc limit ${POSTS} offset ${(postsPage - 1) * POSTS}`,
