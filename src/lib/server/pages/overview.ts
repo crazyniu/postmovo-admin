@@ -16,7 +16,7 @@ export async function loadOverview(period: Period) {
 	const days = daysOf(period);
 	const from = sql`(${days[0]!}::date)::timestamp at time zone ${zone}`;
 	const before = sql`(${days[0]!}::date - ${period}::int)::timestamp at time zone ${zone}`;
-	const deliveredAt = sql`coalesce(p.actual_run_at, r.updated_at)`;
+	const deliveredAt = sql`coalesce(case when r.status = 'published' then r.published_at end, p.actual_run_at, r.updated_at)`;
 
 	const [totals, signUps, deliveries, networks, plans, newest, latest] = await Promise.all([
 		sql<
