@@ -23,7 +23,9 @@
 <Head title="Billing" />
 
 <div class="grid gap-5 lg:grid-cols-3">
-	<section class="on-night rounded-2xl bg-night p-6 ring-1 ring-line ring-inset text-night-ink lg:col-span-2">
+	<section
+		class="on-night rounded-2xl bg-night p-6 ring-1 ring-line ring-inset text-night-ink lg:col-span-2"
+	>
 		<p class="text-night-ink-2">Monthly revenue</p>
 		<p class="mt-2 font-display text-5xl font-semibold tracking-[-0.04em]">{money(data.revenue)}</p>
 		<p class="mt-2 text-night-ink-2">

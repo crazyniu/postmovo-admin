@@ -1,13 +1,16 @@
-import { fail, type Actions, type RequestEvent } from '@sveltejs/kit';
+import { error, fail, redirect, type Actions, type RequestEvent } from '@sveltejs/kit';
 import { PLAN_NAMES } from '#lib/plans.ts';
-import { record } from '#lib/server/events.ts';
+import { deletedHere, record } from '#lib/server/events.ts';
 import {
 	extendTrial,
 	givePlan,
+	keepAccount,
 	loadCustomer,
 	POSTS,
+	requestDeletion,
 	setDisabled,
 	signOutCustomer,
+	type DeletionRefusal,
 	type PlanChange
 } from '#lib/server/pages/customers.ts';
 import { leaveEmptyPage, pageNumber } from '#lib/server/page-number.ts';
@@ -16,6 +19,10 @@ import { visitorOf } from '#lib/server/session.ts';
 export async function load({ params, url }) {
 	const page = pageNumber(url, 'posts');
 	const customer = await loadCustomer(params.id, page);
+	if (!customer) {
+		if (await deletedHere(params.id)) redirect(303, '/customers?deleted=1');
+		error(404, 'This customer does not exist. They may have deleted their account.');
+	}
 	leaveEmptyPage(url, customer.posts, 'posts');
 	return { ...customer, postsPage: page, postsSize: POSTS };
 }
@@ -42,6 +49,13 @@ async function changeAccess(event: RequestEvent, disabled: boolean) {
 			: 'The account is enabled. The customer can sign in again.'
 	};
 }
+
+const DELETION_REFUSED: Record<DeletionRefusal, [status: number, words: string]> = {
+	gone: [404, 'This customer does not exist any more.'],
+	'other-email': [400, 'That is not the email address of this account.'],
+	administrator: [409, 'This account administers the app and cannot be deleted here.'],
+	active_billing: [409, 'A subscription still renews. Cancel it in Paddle first.']
+};
 
 export const actions: Actions = {
 	plan: async (event) => {
@@ -87,6 +101,32 @@ export const actions: Actions = {
 
 	disable: (event) => changeAccess(event, true),
 	enable: (event) => changeAccess(event, false),
+
+	delete: async (event) => {
+		const form = await event.request.formData();
+		const asked = await requestDeletion(event.params.id ?? '', String(form.get('email') ?? ''));
+		if ('refusal' in asked) {
+			const [status, words] = DELETION_REFUSED[asked.refusal];
+			return fail(status, { error: words });
+		}
+		await record(event.locals.admin, visitorOf(event), {
+			action: 'customer-deletion-requested',
+			target: asked.email,
+			targetId: event.params.id ?? ''
+		});
+		return { done: 'The account is locked. The app deletes it within a minute.' };
+	},
+
+	keep: async (event) => {
+		const user = await keepAccount(event.params.id ?? '');
+		if (!user) return fail(404, { error: 'The app has already deleted this account.' });
+		await record(event.locals.admin, visitorOf(event), {
+			action: 'customer-kept',
+			target: user.email,
+			targetId: event.params.id ?? ''
+		});
+		return { done: 'The account stays. It is still disabled.' };
+	},
 
 	signOut: async (event) => {
 		const ended = await signOutCustomer(event.params.id ?? '');

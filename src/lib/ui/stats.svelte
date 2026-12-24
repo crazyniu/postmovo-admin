@@ -39,9 +39,10 @@
 		>
 			<p class="text-ink-2">{stat.label}</p>
 			<p
-				class="mt-1 truncate font-display text-[1.6rem] leading-[1.3] sm:text-[1.95rem] font-semibold tracking-[-0.03em] {stat.bad
-					? 'text-bad'
-					: ''}"
+				class="mt-1 truncate font-display font-semibold tracking-[-0.03em] sm:text-[1.95rem] sm:leading-[1.3] {stat
+					.value.length > 9
+					? 'text-[1.3rem] leading-[1.6]'
+					: 'text-[1.6rem] leading-[1.3]'} {stat.bad ? 'text-bad' : ''}"
 			>
 				{stat.value}
 			</p>

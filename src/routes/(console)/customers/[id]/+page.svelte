@@ -1,9 +1,11 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { invalidateAll } from '$app/navigation';
 	import Ban from '@lucide/svelte/icons/ban';
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
 	import ExternalLink from '@lucide/svelte/icons/external-link';
 	import Smartphone from '@lucide/svelte/icons/monitor-smartphone';
+	import Trash from '@lucide/svelte/icons/trash-2';
 	import Chart from '#lib/charts/chart.svelte';
 	import Days from '#lib/charts/days.svelte';
 	import { ago, dayLabel, device, money, number, percent, short, useClock } from '#lib/format.ts';
@@ -33,12 +35,13 @@
 	const name = $derived(user.display_name || user.email);
 
 	type Organization = (typeof data.organizations)[number];
-	let dialog = $state<'plan' | 'trial' | 'sign-out' | 'access' | null>(null);
+	let dialog = $state<'plan' | 'trial' | 'sign-out' | 'access' | 'delete' | null>(null);
 	let chosen = $state<Organization | null>(null);
 	let plan = $state('free');
 	let channels = $state<number | string>(1);
 	let cycle = $state('monthly');
 	let trialDays = $state<number | string>(14);
+	let typedEmail = $state<string | number>('');
 	let busy = $state(false);
 
 	function openPlan(organization: Organization) {
@@ -52,6 +55,10 @@
 		chosen = organization;
 		trialDays = 14;
 		dialog = 'trial';
+	}
+	function openDelete() {
+		typedEmail = '';
+		dialog = 'delete';
 	}
 	const send = () => {
 		busy = true;
@@ -108,6 +115,45 @@
 		{ label: 'Second step', value: user.second_step ? 'On' : 'Off' },
 		{ label: 'Customer since', value: clock.day(user.created_at) }
 	]);
+	const plural = (count: number, one: string) => `${number(count)} ${one}${count === 1 ? '' : 's'}`;
+	/** Organizations nobody else belongs to go with the account; the others stay with their people. */
+	const alone = $derived(data.organizations.filter((organization) => organization.members === 1));
+	const shared = $derived(data.organizations.filter((organization) => organization.members > 1));
+	const goes = $derived(
+		data.workspaces.filter((workspace) =>
+			alone.some((organization) => organization.id === workspace.organization_id)
+		)
+	);
+	const collects = $derived(
+		data.organizations.find(
+			(organization) => organization.role === 'owner' && organization.through_paddle
+		)
+	);
+	const deletion = $derived.by(() => {
+		if (collects) {
+			return `The subscription of ${collects.name} still renews. Cancel it in Paddle first, then the account can be deleted.`;
+		}
+		const channelsGone = goes.reduce((all, workspace) => all + workspace.channels, 0);
+		const what = goes.length
+			? ` with ${plural(goes.length, 'workspace')}, ${plural(channelsGone, 'channel')} and every post and file in them`
+			: '';
+		const stays = shared.length
+			? ` ${shared.map((organization) => organization.name).join(', ')} stays with the other members.`
+			: '';
+		return `The account is deleted for good${what}.${stays} This cannot be undone.`;
+	});
+	const REFUSALS: Record<string, string> = {
+		active_billing: 'A subscription still renews. Cancel it in Paddle, then delete the account.',
+		last_administrator: 'It is the only administrator of the app.'
+	};
+
+	// The app deletes a requested account within a minute; this page follows it.
+	$effect(() => {
+		if (!user.deletion_requested_at) return;
+		const timer = setInterval(() => void invalidateAll(), 10_000);
+		return () => clearInterval(timer);
+	});
+
 	/** What the customer pays, or why nothing. */
 	function price(organization: Organization): string {
 		if (organization.in_effect === 'trial') {
@@ -143,7 +189,11 @@
 		<span class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
 			{#if user.display_name}<span class="truncate">{user.email}</span>{/if}
 			{#if data.organizations[0]}<PlanBadge plan={data.organizations[0].in_effect} />{/if}
-			{#if user.disabled_at}<Badge tone="bad">Disabled</Badge>{/if}
+			{#if user.deletion_requested_at}
+				<Badge tone="bad">Being deleted</Badge>
+			{:else if user.disabled_at}
+				<Badge tone="bad">Disabled</Badge>
+			{/if}
 			{#if !user.email_verified_at}<Badge tone="warn">Email not confirmed</Badge>{/if}
 		</span>
 	{/snippet}
@@ -151,22 +201,44 @@
 		<Button onclick={() => (dialog = 'sign-out')}>Sign out everywhere</Button>
 	{/if}
 	{#if !user.disabled_at}
-		<Button look="danger" onclick={() => (dialog = 'access')}>
-			<Ban class="size-4" />Disable account
-		</Button>
+		<Button onclick={() => (dialog = 'access')}><Ban class="size-4" />Disable account</Button>
+	{/if}
+	{#if !user.deletion_requested_at && !user.is_admin}
+		<Button look="danger" onclick={openDelete}><Trash class="size-4" />Delete account</Button>
 	{/if}
 </Head>
 
 <Toast text={form?.done ?? form?.error ?? ''} bad={Boolean(form?.error)} of={form} />
 
-{#if user.disabled_at}
+{#if user.deletion_requested_at}
+	<div
+		class="mb-5 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl bg-bad-wash px-5 py-4 text-bad"
+	>
+		<Trash class="size-5 shrink-0" />
+		<p class="min-w-0 flex-1 basis-60" role="status">
+			<span class="font-medium">
+				Being deleted since {clock.moment(user.deletion_requested_at)}.
+			</span>
+			The app removes the account within a minute. If it is still here after ten, look at System.
+		</p>
+		<form method="POST" action="?/keep" {@attach enhance(send)}>
+			<Button type="submit" {busy}>Keep account</Button>
+		</form>
+	</div>
+{:else if user.disabled_at}
 	<div
 		class="mb-5 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl bg-bad-wash px-5 py-4 text-bad"
 	>
 		<Ban class="size-5 shrink-0" />
 		<p class="min-w-0 flex-1 basis-60">
 			<span class="font-medium">Disabled since {clock.moment(user.disabled_at)}.</span>
-			This customer cannot sign in and no post goes out. Nothing is deleted.
+			This customer cannot sign in and no post goes out.
+			{#if user.deletion_refusal}
+				The app did not delete the account:
+				{REFUSALS[user.deletion_refusal] ?? 'an organization it belongs to has no owner.'}
+			{:else}
+				Nothing is deleted.
+			{/if}
 		</p>
 		<form method="POST" action="?/enable" {@attach enhance(send)}>
 			<Button type="submit" {busy}>Enable account</Button>
@@ -480,4 +552,38 @@
 		<Button onclick={() => (dialog = null)}>Cancel</Button>
 		<Button look="danger" type="submit" {busy}>Disable account</Button>
 	</form>
+</Dialog>
+
+<Dialog
+	title="Delete this account"
+	note={deletion}
+	bind:open={() => dialog === 'delete', (open) => (dialog = open ? 'delete' : null)}
+>
+	{#if collects}
+		<div class="flex justify-end">
+			<Button onclick={() => (dialog = null)}>Close</Button>
+		</div>
+	{:else}
+		<form method="POST" action="?/delete" {@attach enhance(send)} class="space-y-4">
+			<Field
+				label="Type {user.email} to confirm"
+				name="email"
+				type="email"
+				autocomplete="off"
+				required
+				bind:value={typedEmail}
+			/>
+			<div class="flex justify-end gap-2 pt-2">
+				<Button onclick={() => (dialog = null)}>Cancel</Button>
+				<Button
+					look="danger"
+					type="submit"
+					disabled={String(typedEmail).trim().toLowerCase() !== user.email.toLowerCase()}
+					{busy}
+				>
+					Delete account
+				</Button>
+			</div>
+		</form>
+	{/if}
 </Dialog>

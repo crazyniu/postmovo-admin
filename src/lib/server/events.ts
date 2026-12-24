@@ -8,6 +8,16 @@ export interface ConsoleEvent {
 	detail?: string;
 }
 
+/** The customer asked for in the address was deleted from this console. */
+export async function deletedHere(customerId: string): Promise<boolean> {
+	const asked = await env.STORE.prepare(
+		`select 1 from event where action = 'customer-deletion-requested' and target_id = ?1 limit 1`
+	)
+		.bind(customerId)
+		.first();
+	return asked !== null;
+}
+
 /** Writes one line of the activity log. */
 export async function record(
 	admin: { id: string; email: string } | null,

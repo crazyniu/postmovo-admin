@@ -24,6 +24,7 @@
 	import LogOut from '@lucide/svelte/icons/log-out';
 	import ShieldAlert from '@lucide/svelte/icons/shield-alert';
 	import Smartphone from '@lucide/svelte/icons/smartphone';
+	import Trash from '@lucide/svelte/icons/trash-2';
 	import type { Component } from 'svelte';
 	import { useClock } from '#lib/format.ts';
 
@@ -41,6 +42,8 @@
 		'customer-signed-out': ['Customer signed out', LogOut, 'change'],
 		'customer-disabled': ['Account disabled', Ban, 'bad'],
 		'customer-enabled': ['Account enabled', CircleCheck, 'good'],
+		'customer-deletion-requested': ['Deletion requested', Trash, 'bad'],
+		'customer-kept': ['Deletion taken back', CircleCheck, 'good'],
 		'password-changed': ['Password changed', KeyRound, 'change'],
 		'passkey-added': ['Passkey added', Fingerprint, 'change'],
 		'passkey-removed': ['Passkey removed', Fingerprint, 'change'],

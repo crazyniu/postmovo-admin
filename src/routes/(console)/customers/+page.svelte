@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
+	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { address } from '#lib/address.ts';
 	import { ago, number, percent, short, useClock } from '#lib/format.ts';
@@ -17,11 +17,21 @@
 	import Stats from '#lib/ui/stats.svelte';
 	import Table from '#lib/ui/table.svelte';
 	import Tabs from '#lib/ui/tabs.svelte';
+	import Toast from '#lib/ui/toast.svelte';
 
 	let { data } = $props();
 	const clock = useClock();
 	const choose = (name: string, value: string) =>
 		goto(address(page.url, { [name]: value, page: null }), { replace: true, reset: false });
+
+	// The page of an account that was deleted leads here.
+	let deleted = $state(false);
+	afterNavigate(({ to }) => {
+		if (!to?.url.searchParams.has('deleted')) return;
+		deleted = true;
+		void goto(address(to.url, { deleted: null }), { replace: true, reset: false });
+	});
+
 	const filtered = $derived(Boolean(data.query.search || data.query.plan || data.query.state));
 	const counts = $derived(data.counts);
 	const ofAll = (n: number) =>
@@ -51,6 +61,8 @@
 </script>
 
 <Head title="Customers" />
+
+<Toast text={deleted ? 'The account is deleted.' : ''} of={deleted} />
 
 <Stats {stats} class="mb-5" />
 
@@ -128,7 +140,9 @@
 						</span>
 					</td>
 					<td>
-						{#if customer.disabled_at}
+						{#if customer.deletion_requested_at}
+							<Badge tone="bad">Being deleted</Badge>
+						{:else if customer.disabled_at}
 							<Badge tone="bad">Disabled</Badge>
 						{:else}
 							<PlanBadge plan={customer.plan} />

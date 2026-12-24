@@ -4,7 +4,7 @@ create extension if not exists citext;
 create table users (id text primary key, email citext not null, username citext, display_name text not null default '',
   avatar_url text not null default '', password_hash text, is_admin boolean not null default false,
   totp_enabled_at timestamptz, passkey_enabled_at timestamptz, email_verified_at timestamptz, created_at timestamptz not null default now(),
-  disabled_at timestamptz);
+  disabled_at timestamptz, deletion_requested_at timestamptz, deletion_refusal text not null default '');
 create table user_identities (id text primary key, user_id text not null, last_login_at timestamptz);
 create table user_sessions (id text primary key, user_id text not null, user_agent text not null default '', ip_address text not null default '',
   expires_at timestamptz not null, last_used_at timestamptz, revoked_at timestamptz, created_at timestamptz not null default now());

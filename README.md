@@ -9,7 +9,7 @@ database, where the console has an account that reads a fixed list of columns.
 | Page         | What it is for                                                                           |
 | ------------ | ---------------------------------------------------------------------------------------- |
 | Overview     | Customers, posts, channels and revenue at a glance, with charts and what needs attention |
-| Customers    | Find a customer, change a plan, give a trial, disable the account, sign them out         |
+| Customers    | Find a customer, change a plan, give a trial, disable or delete the account              |
 | Billing      | Monthly revenue, paying customers, overdue payments, trials that end soon                |
 | Deliveries   | Delivery rate, posts by day and network, why posts failed, every post                    |
 | Channels     | How every network does, growth, channels whose sign-in ended                             |
@@ -31,11 +31,15 @@ and are not shown here.
 - `STORE` (D1, `migrations/`) holds what belongs to the console: admins, passkeys, recovery codes,
   sessions, failed tries, activity.
 - `BUSINESS` (Hyperdrive) is the app's PostgreSQL. `db/console-role.sql` lists what its account
-  may read: no password hashes, no tokens, no post texts, no messages. It can change three things:
-  an organization's plan, whether an account is disabled, and whether a session is still valid. A
-  page that needs another column needs a grant there first, applied with `scripts/grant-role.ts`.
+  may read: no password hashes, no tokens, no post texts, no messages. It can change four things:
+  an organization's plan, whether an account is disabled, whether the app shall delete it, and
+  whether a session is still valid. A page that needs another column needs a grant there first,
+  applied with `scripts/grant-role.ts`.
 - Disabling an account sets `users.disabled_at`; the app itself then refuses sign-in, API keys and
   posts. Nothing is deleted.
+- Deleting an account sets `users.deletion_requested_at` and disables it. The app looks every
+  minute, deletes the account with everything only it owns, and writes why into
+  `users.deletion_refusal` when it cannot.
 - Every five minutes `src/cron.ts` asks everything in `WATCHED`, the jobs and the database and
   keeps the answers for 30 days in `health` (D1). `scripts/add-schedule.ts` adds that handler to
   the Worker after the build, because SvelteKit's own only answers requests.

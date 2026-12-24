@@ -1,4 +1,3 @@
-import { error } from '@sveltejs/kit';
 import { env } from 'cloudflare:workers';
 import {
 	channelLimit,
@@ -104,6 +103,7 @@ export async function listCustomers(query: CustomerQuery) {
 			avatar_url: string;
 			created_at: Date;
 			disabled_at: Date | null;
+			deletion_requested_at: Date | null;
 			last_active_at: Date | null;
 			plan: PlanId;
 			channels: number;
@@ -113,7 +113,7 @@ export async function listCustomers(query: CustomerQuery) {
 		}[]
 	>`
 		select * from (
-			select u.id, u.email::text, u.display_name, u.avatar_url, u.created_at, u.disabled_at,
+			select u.id, u.email::text, u.display_name, u.avatar_url, u.created_at, u.disabled_at, u.deletion_requested_at,
 				${lastActive(sql)} as last_active_at,
 				${planOf(sql)} as plan,
 				(select count(*) from social_accounts a join workspace_members m on m.workspace_id = a.workspace_id
@@ -152,6 +152,9 @@ export async function loadCustomer(id: string, postsPage: number) {
 				email_verified_at: Date | null;
 				created_at: Date;
 				disabled_at: Date | null;
+				deletion_requested_at: Date | null;
+				deletion_refusal: string;
+				is_admin: boolean;
 				last_active_at: Date | null;
 				second_step: boolean;
 				google: boolean;
@@ -160,7 +163,7 @@ export async function loadCustomer(id: string, postsPage: number) {
 			}[]
 		>`
 			select u.id, u.email::text, u.display_name, u.avatar_url, u.email_verified_at, u.created_at, u.disabled_at,
-				${lastActive(sql)} as last_active_at,
+				u.deletion_requested_at, u.deletion_refusal, u.is_admin, ${lastActive(sql)} as last_active_at,
 				(u.totp_enabled_at is not null or u.passkey_enabled_at is not null) as second_step,
 				exists (select 1 from user_identities i where i.user_id = u.id) as google,
 				(select count(*) from renditions r join publications p on p.id = r.publication_id
@@ -263,7 +266,7 @@ export async function loadCustomer(id: string, postsPage: number) {
 			results.filter((row) => row.status === status)
 		);
 	const user = users[0];
-	if (!user) error(404, 'This customer does not exist. Their account may have been deleted.');
+	if (!user) return null;
 	return {
 		user,
 		days,
@@ -355,11 +358,54 @@ export async function setDisabled(
 	const sql = await business();
 	return sql.begin(async (tx) => {
 		const [user] = await tx<{ email: string }[]>`
-			update users set disabled_at = ${disabled ? tx`now()` : null} where id = ${userId} returning email::text`;
+			update users set disabled_at = ${disabled ? tx`now()` : null}, deletion_requested_at = null, deletion_refusal = ''
+			where id = ${userId} returning email::text`;
 		if (!user) return null;
 		if (disabled) {
 			await tx`update user_sessions set revoked_at = now() where user_id = ${userId} and revoked_at is null`;
 		}
 		return user;
 	});
+}
+
+/** Why the app would not delete an account. */
+export type DeletionRefusal = 'gone' | 'other-email' | 'administrator' | 'active_billing';
+
+/**
+ * Asks the app to delete an account and everything only it owns. The app does it within a minute,
+ * the same way as when customers delete their own account; until then the account is locked.
+ */
+export async function requestDeletion(
+	userId: string,
+	typedEmail: string
+): Promise<{ email: string } | { refusal: DeletionRefusal }> {
+	const sql = await business();
+	return sql.begin(async (tx) => {
+		const [user] = await tx<{ email: string; is_admin: boolean }[]>`
+			select email::text, is_admin from users where id = ${userId}`;
+		if (!user) return { refusal: 'gone' };
+		if (typedEmail.trim().toLowerCase() !== user.email.toLowerCase()) {
+			return { refusal: 'other-email' };
+		}
+		if (user.is_admin) return { refusal: 'administrator' };
+		const plans = await tx<PlanRow[]>`
+			select p.plan, p.channels, p.billing_cycle, p.trial_ends_at, p.paddle_subscription_id, p.subscription_status
+			from organization_members m join organization_plans p on p.organization_id = m.organization_id
+			where m.user_id = ${userId} and m.role = 'owner'`;
+		if (plans.some(isPaidThroughPaddle)) return { refusal: 'active_billing' };
+		await tx`
+			update users set deletion_requested_at = now(), deletion_refusal = '',
+				disabled_at = coalesce(disabled_at, now())
+			where id = ${userId}`;
+		await tx`update user_sessions set revoked_at = now() where user_id = ${userId} and revoked_at is null`;
+		return { email: user.email };
+	});
+}
+
+/** Takes a deletion back while the app has not carried it out. The account stays disabled. */
+export async function keepAccount(userId: string): Promise<{ email: string } | null> {
+	const sql = await business();
+	const [user] = await sql<{ email: string }[]>`
+		update users set deletion_requested_at = null where id = ${userId} returning email::text`;
+	return user ?? null;
 }
