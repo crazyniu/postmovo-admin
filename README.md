@@ -10,7 +10,7 @@ database, where the console has an account that reads a fixed list of columns.
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | Overview     | Customers, trials, who pays and revenue; where people come from, how they sign up, where they pay; posts, channels and what needs attention |
 | Customers    | Find a customer by plan, sign-up or source; change a plan, give a trial, disable or delete the account                                      |
-| Billing      | Monthly revenue on the website and in the phones' stores, overdue payments, trials that end soon                                            |
+| Billing      | Monthly revenue on the website and in the phones' stores, overdue payments, who stays after a trial                                         |
 | Deliveries   | Delivery rate, posts by day and network, why posts failed, every post                                                                       |
 | Channels     | How every network does, growth, channels whose sign-in ended                                                                                |
 | System       | Uptime of the app, website, docs, jobs and database, and how the jobs run                                                                   |
@@ -51,7 +51,9 @@ and are not shown here.
   led to them, so a sign-up in an app counts for its store.
 - An organization has one plan, whichever store sold it (`organization_plans.subscription_store`).
   The console cannot change a plan somebody pays for.
-- `src/lib/plans.ts` repeats the app's prices. Change both when a price changes.
+- `src/lib/plans.ts` repeats the app's packages. Change both when one changes.
+- `FREE_PLAN_ENDS` in `wrangler.jsonc` is the moment from which new accounts have no Free plan. Set
+  it on the day the app gets `POSTMOVO_FREE_PLAN_ENDS`, to the same moment.
 
 ## Work on it
 
