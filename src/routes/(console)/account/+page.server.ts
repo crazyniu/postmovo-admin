@@ -121,7 +121,9 @@ export const actions: Actions = {
 			.bind(String(form.get('id') ?? ''), admin.id)
 			.first<{ name: string }>();
 		if (!removed) {
-			const remaining = await env.STORE.prepare('select 1 from passkey where id = ?1 and admin_id = ?2')
+			const remaining = await env.STORE.prepare(
+				'select 1 from passkey where id = ?1 and admin_id = ?2'
+			)
 				.bind(String(form.get('id') ?? ''), admin.id)
 				.first();
 			if (!remaining) return fail(404, { error: 'This passkey is already gone.' });
