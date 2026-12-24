@@ -21,13 +21,27 @@ test('every delivery date prefers the actual rendition publication time', () => 
 			 (6, 2, 'published', null, '2026-12-06');
 		`);
 		for (const [i, page] of pages.entries()) {
-			const source = readFileSync(new URL(`../src/lib/server/pages/${page}.ts`, import.meta.url), 'utf8');
-			const expressions = source.match(/coalesce\((?:case when r\.status = 'published' then r\.published_at end, )?p\.actual_run_at, (?:p\.scheduled_at, )?r\.updated_at\)/g) ?? [];
+			const source = readFileSync(
+				new URL(`../src/lib/server/pages/${page}.ts`, import.meta.url),
+				'utf8'
+			);
+			const expressions =
+				source.match(
+					/coalesce\((?:case when r\.status = 'published' then r\.published_at end, )?p\.actual_run_at, (?:p\.scheduled_at, )?r\.updated_at\)/g
+				) ?? [];
 			expect(expressions).toHaveLength(instances[i]!);
 			for (const expr of expressions) {
 				const fallback = expr.includes('p.scheduled_at') ? '2026-12-10' : '2026-12-06';
-				const rows = db.query(`select ${expr} as at from renditions r join publications p on p.id = r.publication_id order by r.id`).all();
-				expect(rows).toEqual(['2026-12-01', '2026-12-02', '2026-12-01', '2026-12-01', fallback, fallback].map((at) => ({ at })));
+				const rows = db
+					.query(
+						`select ${expr} as at from renditions r join publications p on p.id = r.publication_id order by r.id`
+					)
+					.all();
+				expect(rows).toEqual(
+					['2026-12-01', '2026-12-02', '2026-12-01', '2026-12-01', fallback, fallback].map(
+						(at) => ({ at })
+					)
+				);
 			}
 		}
 	} finally {
@@ -38,6 +52,8 @@ test('every delivery date prefers the actual rendition publication time', () => 
 test('fixture and restricted console read grants include the timestamp', () => {
 	const grants = readFileSync(new URL('../db/console-role.sql', import.meta.url), 'utf8');
 	const schema = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
-	expect(grants).toMatch(/grant select \([^;]*\bpublished_at\b[^;]*\)\s+on renditions to postmovo_console;/);
+	expect(grants).toMatch(
+		/grant select \([^;]*\bpublished_at\b[^;]*\)\s+on renditions to postmovo_console;/
+	);
 	expect(schema).toMatch(/create table renditions \([^;]*published_at timestamptz[^;]*\);/);
 });
