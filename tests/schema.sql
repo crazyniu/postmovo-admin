@@ -26,7 +26,7 @@ create table publications (id text primary key, workspace_id text not null, crea
 create table renditions (id text primary key, publication_id text not null, social_account_id text not null, platform text not null,
   output_profile text not null default '', status text not null, external_url text, error_message text, error_kind text not null default '',
   error_code text not null default '', error_http_status bigint not null default 0, error_retryable boolean not null default false, error_retry_at timestamptz,
-  created_at timestamptz not null default now(), updated_at timestamptz not null default now());
+  created_at timestamptz not null default now(), updated_at timestamptz not null default now(), published_at timestamptz);
 create table jobs (id text primary key, type text not null, status text not null, run_at timestamptz not null default now(), attempts bigint not null default 0,
   max_attempts bigint not null default 5, last_error text not null default '', locked_at timestamptz, created_at timestamptz not null default now());
 create table schema_versions (version bigint primary key, name text not null, applied_at timestamptz not null default now());

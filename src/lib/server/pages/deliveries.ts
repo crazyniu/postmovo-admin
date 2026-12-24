@@ -22,7 +22,7 @@ export async function loadResults(period: Period) {
 	const zone = env.TIME_ZONE;
 	const days = daysOf(period);
 	const from = sql`(${days[0]!}::date)::timestamp at time zone ${zone}`;
-	const at = sql`coalesce(p.actual_run_at, p.scheduled_at, r.updated_at)`;
+	const at = sql`coalesce(case when r.status = 'published' then r.published_at end, p.actual_run_at, p.scheduled_at, r.updated_at)`;
 	const [rows, reasons] = await Promise.all([
 		sql<{ day: string; platform: string; status: Result; n: number }[]>`
 			select to_char(${at} at time zone ${zone}, 'YYYY-MM-DD') as day, r.platform, r.status, count(*)::int as n
@@ -76,7 +76,7 @@ export async function listDeliveries(query: DeliveryQuery) {
 	const sql = await business();
 	const zone = env.TIME_ZONE;
 	const from = sql`(${daysOf(query.period)[0]!}::date)::timestamp at time zone ${zone}`;
-	const at = sql`coalesce(p.actual_run_at, p.scheduled_at, r.updated_at)`;
+	const at = sql`coalesce(case when r.status = 'published' then r.published_at end, p.actual_run_at, p.scheduled_at, r.updated_at)`;
 	const like = `%${query.search.replace(/[\\%_]/g, '\\$&')}%`;
 	const matches = query.search
 		? sql`(u.email::text ilike ${like} or w.name ilike ${like} or a.account_username ilike ${like})`

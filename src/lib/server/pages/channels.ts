@@ -10,7 +10,7 @@ export async function loadChannels(period: Period, brokenPage: number) {
 	const zone = env.TIME_ZONE;
 	const days = daysOf(period);
 	const from = sql`(${days[0]!}::date)::timestamp at time zone ${zone}`;
-	const at = sql`coalesce(p.actual_run_at, r.updated_at)`;
+	const at = sql`coalesce(case when r.status = 'published' then r.published_at end, p.actual_run_at, r.updated_at)`;
 	const broken = sql`a.is_active and (coalesce(a.preflight_failure, '') <> '' or coalesce(a.error_message, '') <> '')`;
 	const [networks, results, added, customers, again] = await Promise.all([
 		sql<
