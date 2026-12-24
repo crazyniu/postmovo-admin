@@ -110,17 +110,26 @@ export const actions: Actions = {
 		};
 	}),
 
-	removePasskey: whenConfirmed(async (event, admin) => {
+	removePasskey: whenConfirmed(async (event, admin, session) => {
 		const form = await event.request.formData();
-		if (!admin.hasAuthenticator && admin.passkeys < 2) {
-			return fail(400, { error: 'This is your only second step. Add another one first.' });
-		}
 		const removed = await env.STORE.prepare(
-			'delete from passkey where id = ?1 and admin_id = ?2 returning name'
+			`delete from passkey where id = ?1 and admin_id = ?2
+			 and (exists (select 1 from admin where id = ?2 and totp_secret is not null)
+			      or (select count(*) from passkey where admin_id = ?2) > 1)
+			 returning name`
 		)
 			.bind(String(form.get('id') ?? ''), admin.id)
 			.first<{ name: string }>();
-		if (!removed) return fail(404, { error: 'This passkey is already gone.' });
+		if (!removed) {
+			const remaining = await env.STORE.prepare(
+				'select 1 from passkey where id = ?1 and admin_id = ?2'
+			)
+				.bind(String(form.get('id') ?? ''), admin.id)
+				.first();
+			if (!remaining) return fail(404, { error: 'This passkey is already gone.' });
+			return fail(400, { error: 'This is your only second step. Add another one first.' });
+		}
+		await endOtherSessions(admin.id, session);
 		await record(admin, visitorOf(event), { action: 'passkey-removed', detail: removed.name });
 		return { done: `The passkey ${removed.name} no longer opens this console.` };
 	}),
