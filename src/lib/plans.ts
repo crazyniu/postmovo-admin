@@ -48,7 +48,7 @@ export interface PlanRow {
 	channels: number | null;
 	billing_cycle: string | null;
 	trial_ends_at: Date | string | null;
-	paddle_subscription_id: string | null;
+	subscription_store: string | null;
 	subscription_status: string | null;
 }
 
@@ -69,6 +69,18 @@ export function channelLimit(row: PlanRow, now = Date.now()): number | null {
 	return plan === 'free' ? FREE_CHANNELS : Math.max(row.channels ?? 0, 1);
 }
 
-/** Whether Paddle collects for this plan. Otherwise a paid plan was given from here. */
-export const isPaidThroughPaddle = (row: PlanRow): boolean =>
-	Boolean(row.paddle_subscription_id) && LIVE.includes(row.subscription_status ?? '');
+/** Where a plan can be bought. On the web Paddle collects, in a phone app the phone's store. */
+export const STORES = ['paddle', 'app_store', 'google_play'] as const;
+export type Store = (typeof STORES)[number];
+
+export const STORE_NAMES: Record<Store, string> = {
+	paddle: 'Website',
+	app_store: 'App Store',
+	google_play: 'Google Play'
+};
+
+/** Where the running subscription was bought, or null when nobody pays: a paid plan was then given from here. */
+export const boughtIn = (row: PlanRow): Store | null =>
+	LIVE.includes(row.subscription_status ?? '')
+		? (STORES.find((store) => store === row.subscription_store) ?? null)
+		: null;

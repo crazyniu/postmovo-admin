@@ -100,6 +100,24 @@ const FAULTS: Record<string, string[]> = {
 	]
 };
 
+const ORIGINS: [string, string, string][] = [
+	['google', 'organic', ''],
+	['google', 'organic', ''],
+	['google', 'organic', ''],
+	['', '', ''],
+	['', '', ''],
+	['chatgpt', 'ai', ''],
+	['tiktok', 'social', 'launch'],
+	['youtube', 'social', 'launch'],
+	['reddit', 'social', ''],
+	['producthunt', 'referral', ''],
+	['bing', 'organic', ''],
+	['refer-a-friend', 'referral', ''],
+	['invitation', 'referral', ''],
+	['blog.example.com', 'referral', '']
+];
+const PHONE_ORIGINS: [string | null, string, string][] = [[null, '', '']];
+
 /** FEW=1 makes a console in its first week: three customers, one of them with many channels. */
 const FEW = Boolean(process.env.FEW);
 const CUSTOMERS = FEW ? 3 : 164;
@@ -123,6 +141,7 @@ const EVERY = [
 const rows = {
 	users: [],
 	identities: [],
+	signUps: [],
 	sessions: [],
 	organizations: [],
 	members: [],
@@ -149,7 +168,28 @@ for (let index = 0; index < CUSTOMERS; index++) {
 		disabled_at: !FEW && index % 41 === 7 ? at(joined / 3) : null,
 		created_at: at(joined)
 	});
-	if (random() < 0.6) rows.identities!.push({ id: `identity-${index}`, user_id: user });
+	// The first ones joined before sign-ups were recorded: nobody knows where they came from.
+	const surface = random() < 0.62 ? 'web' : random() < 0.7 ? 'ios' : 'android';
+	const method = pick(
+		surface === 'ios' ? ['apple', 'apple', 'google'] : ['google', 'google', 'email']
+	);
+	const [source, medium, campaign] = surface === 'web' ? pick(ORIGINS) : pick(PHONE_ORIGINS);
+	const known = joined < 120;
+	rows.signUps!.push({
+		user_id: user,
+		surface: known ? surface : 'web',
+		method: known ? method : 'email',
+		source: known ? source : null,
+		medium: known ? medium : '',
+		campaign: known ? campaign : '',
+		landing_page:
+			known && surface === 'web' ? pick(['/', '/pricing', '/blog/best-time-to-post']) : '',
+		country: known ? pick(['US', 'DE', 'BR', 'JP', 'TW', 'IN']) : '',
+		created_at: at(joined)
+	});
+	if (known && method !== 'email') {
+		rows.identities!.push({ id: `identity-${index}`, user_id: user, provider_id: method });
+	}
 	if (random() < 0.8)
 		rows.sessions!.push({
 			id: `session-${index}`,
@@ -182,7 +222,14 @@ for (let index = 0; index < CUSTOMERS; index++) {
 			billing_cycle: random() < 0.4 ? 'yearly' : 'monthly',
 			trial_started_at: null,
 			trial_ends_at: null,
-			paddle_subscription_id: luck < 0.15 ? `sub-${index}` : '',
+			subscription_store:
+				luck >= 0.15
+					? ''
+					: surface === 'web'
+						? 'paddle'
+						: surface === 'ios'
+							? 'app_store'
+							: 'google_play',
 			subscription_status: luck < 0.15 ? (luck < 0.01 ? 'past_due' : 'active') : '',
 			renews_at: luck < 0.15 ? at(-random() * 30) : null
 		});
@@ -194,7 +241,7 @@ for (let index = 0; index < CUSTOMERS; index++) {
 			billing_cycle: 'monthly',
 			trial_started_at: at(joined),
 			trial_ends_at: at(joined - 14),
-			paddle_subscription_id: '',
+			subscription_store: '',
 			subscription_status: '',
 			renews_at: null
 		});
@@ -288,6 +335,7 @@ for (const [type, done, failed] of [
 const tables: [string, string][] = [
 	['users', 'users'],
 	['user_identities', 'identities'],
+	['user_sign_ups', 'signUps'],
 	['user_sessions', 'sessions'],
 	['organizations', 'organizations'],
 	['organization_members', 'members'],
@@ -305,7 +353,7 @@ for (const [table, key] of tables) {
 		await sql`insert into ${sql(table)} ${sql(list.slice(start, start + 500))}`;
 	}
 }
-await sql`insert into schema_versions (version, name) values (9022, 'local')`;
+await sql`insert into schema_versions (version, name) values (9027, 'local')`;
 console.log(
 	Object.entries(rows)
 		.map(([key, list]) => `${key} ${list.length}`)

@@ -1,7 +1,9 @@
 import { PLANS } from '#lib/plans.ts';
+import { METHODS, SURFACES } from '#lib/sign-ups.ts';
 import {
 	countCustomers,
 	listCustomers,
+	listSources,
 	STATES,
 	type CustomerQuery
 } from '#lib/server/pages/customers.ts';
@@ -14,11 +16,17 @@ export async function load({ url }) {
 		search: (url.searchParams.get('search') ?? '').trim().slice(0, 200),
 		state: STATES.find((state) => state === url.searchParams.get('state')) ?? '',
 		plan: PLANS.find((plan) => plan === url.searchParams.get('plan')) ?? '',
+		via: [...SURFACES, ...METHODS].find((via) => via === url.searchParams.get('via')) ?? '',
+		source: (url.searchParams.get('source') ?? '').slice(0, 200),
 		sort: SORTS.find((sort) => sort === url.searchParams.get('sort')) ?? 'newest',
 		page: pageNumber(url),
 		size: pageSize(url)
 	};
-	const [list, counts] = await Promise.all([listCustomers(query), countCustomers()]);
+	const [list, counts, sources] = await Promise.all([
+		listCustomers(query),
+		countCustomers(),
+		listSources()
+	]);
 	leaveEmptyPage(url, list.customers);
-	return { query, ...list, counts };
+	return { query, ...list, counts, sources };
 }

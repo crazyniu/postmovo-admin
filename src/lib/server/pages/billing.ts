@@ -1,10 +1,12 @@
 import {
-	isPaidThroughPaddle,
+	boughtIn,
 	monthlyRevenue,
 	planInEffect,
 	PLANS,
+	STORES,
 	type PlanId,
-	type PlanRow
+	type PlanRow,
+	type Store
 } from '#lib/plans.ts';
 import { business } from '../business.ts';
 
@@ -26,7 +28,7 @@ export async function loadBilling(query: { group: Group | ''; page: number; size
 		})[]
 	>`
 		select o.id, o.name, u.id as user_id, u.email::text, p.plan, p.channels, p.billing_cycle, p.trial_ends_at,
-			p.paddle_subscription_id, p.subscription_status, p.renews_at, p.ends_at, p.updated_at,
+			p.subscription_store, p.subscription_status, p.renews_at, p.ends_at, p.updated_at,
 			(select count(*) from social_accounts a join workspaces w on w.id = a.workspace_id
 			  where w.organization_id = o.id and a.is_active)::int as used_channels
 		from organizations o
@@ -37,17 +39,26 @@ export async function loadBilling(query: { group: Group | ''; page: number; size
 	const byPlan = Object.fromEntries(PLANS.map((plan) => [plan, 0])) as Record<PlanId, number>;
 	const organizations = rows.map((row) => {
 		const plan = planInEffect(row);
-		const paying = isPaidThroughPaddle(row);
+		const store = boughtIn(row);
 		byPlan[plan] += 1;
 		return {
 			...row,
 			in_effect: plan,
-			paying,
-			revenue: paying
+			store,
+			revenue: store
 				? monthlyRevenue(row.plan ?? '', row.channels ?? 0, row.billing_cycle ?? '')
 				: 0
 		};
 	});
+	const byStore = Object.fromEntries(
+		STORES.map((store) => {
+			const sold = organizations.filter((row) => row.store === store);
+			return [
+				store,
+				{ customers: sold.length, revenue: sold.reduce((sum, row) => sum + row.revenue, 0) }
+			];
+		})
+	) as Record<Store, { customers: number; revenue: number }>;
 	const soon = Date.now() + 7 * 86_400_000;
 	// Everyone on more than Free, those who pay most first.
 	const listed = organizations
@@ -57,14 +68,15 @@ export async function loadBilling(query: { group: Group | ''; page: number; size
 		);
 	const groups = {
 		'': listed,
-		paying: listed.filter((row) => row.paying),
-		overdue: listed.filter((row) => row.paying && row.subscription_status === 'past_due'),
+		paying: listed.filter((row) => row.store),
+		overdue: listed.filter((row) => row.store && row.subscription_status === 'past_due'),
 		trial: listed.filter((row) => row.in_effect === 'trial'),
-		given: listed.filter((row) => !row.paying && row.in_effect !== 'trial')
+		given: listed.filter((row) => !row.store && row.in_effect !== 'trial')
 	};
 	const shown = groups[query.group];
 	return {
 		byPlan,
+		byStore,
 		revenue: groups.paying.reduce((sum, row) => sum + row.revenue, 0),
 		ending: groups.trial.filter((row) => new Date(row.trial_ends_at!).getTime() < soon).length,
 		counts: {
