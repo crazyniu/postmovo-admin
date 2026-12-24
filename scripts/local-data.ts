@@ -228,7 +228,17 @@ for (let index = 0; index < CUSTOMERS; index++) {
 		subscription_status: 'active'
 	};
 	const ended = { plan: 'free', subscription_status: 'canceled' };
-	if (!FEW && joined < 14) {
+	if (!FEW && index % 40 === 3) {
+		// Given from the console, the first with more channels than the package has.
+		rows.plans!.push({
+			...bought,
+			channels: index === 3 ? 25 : 0,
+			plan: index === 3 ? 'team' : plan,
+			trial_started_at: null,
+			subscription_store: '',
+			subscription_status: ''
+		});
+	} else if (!FEW && joined < 14) {
 		// Still in the trial: most gave a card, some of them cancelled, some tried without one.
 		const over = at(joined - 14);
 		if (luck < 0.45) {
@@ -254,15 +264,6 @@ for (let index = 0; index < CUSTOMERS; index++) {
 			...bought,
 			...(pays ? { renews_at: at(-random() * 30) } : ended),
 			...(luck < 0.01 ? { subscription_status: 'past_due' } : {})
-		});
-	} else if (luck < 0.32) {
-		// Given from the console, one of them with more channels than the package has.
-		rows.plans!.push({
-			...bought,
-			channels: luck < 0.31 ? 25 : 0,
-			trial_started_at: null,
-			subscription_store: '',
-			subscription_status: ''
 		});
 	}
 	const workspace = `workspace-${index}`;
