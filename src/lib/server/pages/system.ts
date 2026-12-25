@@ -3,23 +3,27 @@ import { business } from '../business.ts';
 import { jobName } from '../jobs.ts';
 
 /** The last 24 hours as "23 14", day of the month and hour in the console's time zone. */
-function lastHours(timeZone: string, now = Date.now()): string[] {
+export function lastHours(timeZone: string, now = Date.now()) {
 	const format = new Intl.DateTimeFormat('en-GB', {
 		timeZone,
 		day: '2-digit',
 		hour: '2-digit',
+		minute: '2-digit',
 		hourCycle: 'h23'
 	});
-	return Array.from({ length: 24 }, (_, index) => {
+	const minute = Number(format.formatToParts(now).find((part) => part.type === 'minute')?.value);
+	const from = new Date(now - minute * 60_000 - (now % 60_000) - 23 * 3_600_000);
+	const hours = Array.from({ length: 24 }, (_, index) => {
 		const parts = format.formatToParts(now - (23 - index) * 3_600_000);
 		const of = (type: string) => parts.find((part) => part.type === type)?.value;
 		return `${of('day')} ${of('hour')}`;
 	});
+	return { hours, from };
 }
 
 export async function loadSystem() {
 	const sql = await business();
-	const hours = lastHours(env.TIME_ZONE);
+	const { hours, from } = lastHours(env.TIME_ZONE);
 	const [queue, failures, byHour] = await Promise.all([
 		sql<
 			{
@@ -50,7 +54,7 @@ export async function loadSystem() {
 			select to_char(created_at at time zone ${env.TIME_ZONE}, 'DD HH24') as hour,
 				(count(*) filter (where status <> 'failed'))::int as done,
 				(count(*) filter (where status = 'failed'))::int as failed
-			from jobs where created_at > now() - interval '23 hours' group by 1`
+			from jobs where created_at >= ${from} group by 1`
 	]);
 	return {
 		queue: queue.map((row) => ({ ...row, name: jobName(row.type) })),
