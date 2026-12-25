@@ -59,8 +59,8 @@ const freeEnded = (sql: Business) =>
 
 /** The columns of a PlanRow, from an organization o and its plan p. */
 export const planColumns = (sql: Business) => sql`
-	p.plan, p.channels, p.billing_cycle, p.trial_started_at, p.trial_ends_at, p.subscription_store,
-	p.subscription_status, p.renews_at, p.ends_at, ${freeEnded(sql)} as free_ended`;
+	p.plan, p.channels, p.billing_cycle, p.trial_started_at, p.trial_ends_at, p.card_trial_ends_at,
+	p.subscription_store, p.subscription_status, p.renews_at, p.ends_at, ${freeEnded(sql)} as free_ended`;
 
 /** The plan in effect of the organizations a person owns, the largest one, as planInEffect does. */
 export const planOf = (sql: Business) => sql`

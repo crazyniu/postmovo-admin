@@ -4,6 +4,7 @@
  * It empties the database first and refuses any address that is not this computer.
  */
 import postgres from 'postgres';
+import { TRIAL_DAYS } from '../src/lib/plans.ts';
 
 const address = process.env.LOCAL_DATABASE_URL ?? '';
 if (!['127.0.0.1', 'localhost'].includes(new URL(address).hostname)) {
@@ -224,6 +225,8 @@ for (let index = 0; index < CUSTOMERS; index++) {
 		billing_cycle: random() < 0.4 ? 'yearly' : 'monthly',
 		trial_started_at: at(joined),
 		trial_ends_at: null,
+		// A few paid from the start.
+		card_trial_ends_at: luck < 0.03 ? null : at(joined - TRIAL_DAYS),
 		subscription_store: store,
 		subscription_status: 'active'
 	};
@@ -235,17 +238,19 @@ for (let index = 0; index < CUSTOMERS; index++) {
 			channels: index === 3 ? 25 : 0,
 			plan: index === 3 ? 'team' : plan,
 			trial_started_at: null,
+			card_trial_ends_at: null,
 			subscription_store: '',
 			subscription_status: ''
 		});
-	} else if (!FEW && joined < 14) {
+	} else if (!FEW && joined < TRIAL_DAYS) {
 		// Still in the trial: most gave a card, some of them cancelled, some tried without one.
-		const over = at(joined - 14);
+		const over = at(joined - TRIAL_DAYS);
 		if (luck < 0.45) {
 			const canceled = luck < 0.1;
 			rows.plans!.push({
 				...bought,
 				subscription_status: 'trialing',
+				card_trial_ends_at: over,
 				[canceled ? 'ends_at' : 'renews_at']: over
 			});
 		} else if (luck < 0.55) {
@@ -254,6 +259,7 @@ for (let index = 0; index < CUSTOMERS; index++) {
 				...nothing,
 				plan: 'free',
 				trial_ends_at: over,
+				card_trial_ends_at: null,
 				subscription_store: '',
 				subscription_status: ''
 			});
