@@ -16,6 +16,7 @@
 		packagePrice,
 		PLAN_NAMES,
 		STORE_NAMES,
+		TRIAL_DAYS,
 		type PackageId
 	} from '#lib/plans.ts';
 	import { countryName, METHOD_NAMES, sourceName, SURFACE_NAMES } from '#lib/sign-ups.ts';
@@ -48,7 +49,7 @@
 	let plan = $state('free');
 	let channels = $state<number | string>(0);
 	let cycle = $state('monthly');
-	let trialDays = $state<number | string>(14);
+	let trialDays = $state<number | string>(TRIAL_DAYS);
 	let typedEmail = $state<string | number>('');
 	let busy = $state(false);
 
@@ -67,7 +68,7 @@
 	}
 	function openTrial(organization: Organization) {
 		chosen = organization;
-		trialDays = 14;
+		trialDays = TRIAL_DAYS;
 		dialog = 'trial';
 	}
 	function openDelete() {
