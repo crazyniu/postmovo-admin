@@ -85,13 +85,13 @@ describe('plans', () => {
 		expect(
 			stayed(
 				[
-					started('2027-01-10'),
-					started('2027-01-05', { subscription_status: 'canceled', plan: 'free' }),
-					started('2027-01-15', { subscription_status: 'canceled', plan: 'free' }),
+					started('2026-12-25'),
+					started('2026-12-20', { subscription_status: 'canceled', plan: 'free' }),
+					started('2026-12-30', { subscription_status: 'canceled', plan: 'free' }),
 					// Still running, long over, and one that never gave a card.
 					started('2027-01-25', { subscription_status: 'trialing' }),
-					started('2026-11-01'),
-					row({ trial_started_at: '2027-01-10T00:00:00Z' })
+					started('2026-10-15'),
+					row({ trial_started_at: '2026-12-25T00:00:00Z' })
 				],
 				now
 			)

@@ -104,7 +104,8 @@ export function channelLimit(row: PlanRow, now = Date.now()): number {
 }
 
 const DAY = 86_400_000;
-const TRIAL_DAYS = 14;
+/** How long a trial runs, with a card or without one. */
+export const TRIAL_DAYS = 30;
 
 /**
  * Of the trials with a card that ended in the last 30 days, how many pay now. Nobody who paid
