@@ -2,9 +2,20 @@ import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 
-const source = readFileSync(new URL('../src/lib/server/pages/customers.ts', import.meta.url), 'utf8');
-const grant = source.match(/insert into organization_plans \(organization_id, plan, channels, billing_cycle, updated_at\)[\s\S]*?updated_at = excluded.updated_at[\s\S]*?\x60/)?.[0]?.slice(0, -1);
-const trial = source.match(/insert into organization_plans \(organization_id, plan, channels, billing_cycle, trial_started_at, trial_ends_at, updated_at\)[\s\S]*?trial_ends_at = excluded.trial_ends_at, updated_at = excluded.updated_at[\s\S]*?\x60/)?.[0]?.slice(0, -1);
+const source = readFileSync(
+	new URL('../src/lib/server/pages/customers.ts', import.meta.url),
+	'utf8'
+);
+const grant = source
+	.match(
+		/insert into organization_plans \(organization_id, plan, channels, billing_cycle, updated_at\)[\s\S]*?updated_at = excluded.updated_at[\s\S]*?\x60/
+	)?.[0]
+	?.slice(0, -1);
+const trial = source
+	.match(
+		/insert into organization_plans \(organization_id, plan, channels, billing_cycle, trial_started_at, trial_ends_at, updated_at\)[\s\S]*?trial_ends_at = excluded.trial_ends_at, updated_at = excluded.updated_at[\s\S]*?\x60/
+	)?.[0]
+	?.slice(0, -1);
 if (!grant || !trial) throw new Error('Plan mutation SQL not found');
 
 function fixture() {
@@ -19,7 +30,8 @@ function fixture() {
 }
 
 function sql(statement: string, changes: Record<string, string>) {
-	return statement.replace(/now\(\) \+ \$\{days\}::int \* interval '1 day'/g, "'2027-01-10'")
+	return statement
+		.replace(/now\(\) \+ \$\{days\}::int \* interval '1 day'/g, "'2027-01-10'")
 		.replace(/now\(\)/g, "'2027-01-01'")
 		.replace(/\$\{([^}]+)\}/g, (_, key: string) => changes[key]!);
 }
@@ -27,7 +39,14 @@ function sql(statement: string, changes: Record<string, string>) {
 test('a stale plan grant cannot overwrite a newly activated subscription', () => {
 	const db = fixture();
 	try {
-		const update = db.query(sql(grant, { organizationId: "'org'", 'change.plan': "'agency'", granted: '0', 'change.cycle': "'monthly'" }));
+		const update = db.query(
+			sql(grant, {
+				organizationId: "'org'",
+				'change.plan': "'agency'",
+				granted: '0',
+				'change.cycle': "'monthly'"
+			})
+		);
 		for (const status of ['active', 'trialing', 'past_due']) {
 			db.query('update organization_plans set subscription_status=?1').run(status);
 			expect(update.all()).toEqual([]);
@@ -36,7 +55,9 @@ test('a stale plan grant cannot overwrite a newly activated subscription', () =>
 		db.exec("update organization_plans set subscription_status='canceled', plan='free'");
 		expect(update.all()).toEqual([{ organization_id: 'org' }]);
 		expect(db.query('select plan from organization_plans').get()).toEqual({ plan: 'agency' });
-	} finally { db.close(); }
+	} finally {
+		db.close();
+	}
 });
 
 test('a stale trial grant cannot change running subscriptions or granted packages', () => {
@@ -46,13 +67,23 @@ test('a stale trial grant cannot change running subscriptions or granted package
 		for (const status of ['active', 'trialing', 'past_due']) {
 			db.query('update organization_plans set subscription_status=?1').run(status);
 			expect(update.all()).toEqual([]);
-			expect(db.query('select trial_ends_at from organization_plans').get()).toEqual({ trial_ends_at: null });
+			expect(db.query('select trial_ends_at from organization_plans').get()).toEqual({
+				trial_ends_at: null
+			});
 		}
-		db.exec("update organization_plans set subscription_store='', subscription_status='', plan='agency'");
+		db.exec(
+			"update organization_plans set subscription_store='', subscription_status='', plan='agency'"
+		);
 		expect(update.all()).toEqual([]);
-		expect(db.query('select trial_ends_at from organization_plans').get()).toEqual({ trial_ends_at: null });
+		expect(db.query('select trial_ends_at from organization_plans').get()).toEqual({
+			trial_ends_at: null
+		});
 		db.exec("update organization_plans set plan='free'");
 		expect(update.all()).toEqual([{ organization_id: 'org' }]);
-		expect(db.query('select trial_ends_at from organization_plans').get()).toEqual({ trial_ends_at: '2027-01-10' });
-	} finally { db.close(); }
+		expect(db.query('select trial_ends_at from organization_plans').get()).toEqual({
+			trial_ends_at: '2027-01-10'
+		});
+	} finally {
+		db.close();
+	}
 });

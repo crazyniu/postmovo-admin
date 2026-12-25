@@ -96,7 +96,9 @@ export const actions: Actions = {
 		const organization = await extendTrial(String(form.get('organization') ?? ''), days);
 		if (!organization) return fail(404, { error: 'This organization does not exist any more.' });
 		if ('refusal' in organization) {
-			return fail(409, { error: 'A package or subscription already runs. This trial cannot be given.' });
+			return fail(409, {
+				error: 'A package or subscription already runs. This trial cannot be given.'
+			});
 		}
 		const length = `${days} ${days === 1 ? 'day' : 'days'}`;
 		await record(event.locals.admin, visitorOf(event), {
