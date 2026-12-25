@@ -99,6 +99,8 @@ describe('the page after signing in', () => {
 	test('is never another site or the sign-in page', () => {
 		for (const next of [
 			'https://evil.test/x',
+			'https://console.test//example.invalid/next',
+			'https://console.test/a/..//example.invalid/next',
 			'//evil.test',
 			'/\\evil.test',
 			'javascript:alert(1)',
