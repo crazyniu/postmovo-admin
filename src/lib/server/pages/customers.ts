@@ -154,7 +154,9 @@ export async function listCustomers(query: CustomerQuery) {
 		: sql`true`;
 	const onPlan = query.plan ? sql`${planOf(sql)} = ${query.plan}` : sql`true`;
 	const belongs = query.state ? inState(sql, query.state) : sql`true`;
-	const via = query.via ? sql`${query.via} in (s.surface, s.method)` : sql`true`;
+	const via = query.via
+		? sql`${query.via} in (coalesce(s.surface, 'web'), coalesce(s.method, 'email'))`
+		: sql`true`;
 	const wanted = sourceOfKey(query.source);
 	const from = wanted
 		? sql`(${sourceIn(sql)} is not distinct from ${wanted.source} and coalesce(s.medium, '') = ${wanted.medium})`
