@@ -14,7 +14,7 @@ create table organizations (id text primary key, name text not null, created_by 
 create table organization_members (organization_id text not null, user_id text not null, role text not null, created_at timestamptz not null default now());
 create table organization_plans (organization_id text primary key, plan text not null, channels integer not null default 0,
   billing_cycle text not null default 'monthly', trial_started_at timestamptz, trial_ends_at timestamptz, updated_at timestamptz not null default now(),
-  billing_email text not null default '', paddle_customer_id text not null default '', paddle_subscription_id text not null default '',
+  card_trial_ends_at timestamptz, billing_email text not null default '', paddle_customer_id text not null default '', paddle_subscription_id text not null default '',
   subscription_store text not null default '', store_subscription_id text not null default '',
   subscription_status text not null default '', subscription_updated_at timestamptz, renews_at timestamptz, ends_at timestamptz);
 create table workspaces (id text primary key, organization_id text, name text not null, timezone text not null default 'UTC', created_at timestamptz not null default now());

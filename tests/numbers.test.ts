@@ -20,6 +20,7 @@ const row = (values: Partial<PlanRow>): PlanRow => ({
 	billing_cycle: 'monthly',
 	trial_started_at: null,
 	trial_ends_at: null,
+	card_trial_ends_at: null,
 	subscription_store: null,
 	subscription_status: null,
 	renews_at: null,
@@ -80,18 +81,27 @@ describe('plans', () => {
 		expect(boughtIn(row({ plan: 'team', subscription_store: '' }))).toBeNull();
 	});
 	test('who stayed is counted over the trials that ended in the last 30 days', () => {
-		const started = (date: string, values: Partial<PlanRow> = {}) =>
-			bought({ trial_started_at: `${date}T00:00:00Z`, ...values });
+		const over = (date: string, values: Partial<PlanRow> = {}) =>
+			bought({
+				trial_started_at: '2026-12-10T00:00:00Z',
+				card_trial_ends_at: `${date}T00:00:00Z`,
+				...values
+			});
+		const left = { subscription_status: 'canceled', plan: 'free' };
 		expect(
 			stayed(
 				[
-					started('2026-12-25'),
-					started('2026-12-20', { subscription_status: 'canceled', plan: 'free' }),
-					started('2026-12-30', { subscription_status: 'canceled', plan: 'free' }),
-					// Still running, long over, and one that never gave a card.
-					started('2027-01-25', { subscription_status: 'trialing' }),
-					started('2026-10-15'),
-					row({ trial_started_at: '2026-12-25T00:00:00Z' })
+					over('2027-01-24'),
+					over('2027-01-19', left),
+					over('2027-01-29', left),
+					// Still running, over but not heard of yet, and long over.
+					over('2027-02-20', { subscription_status: 'trialing' }),
+					over('2027-01-31', { subscription_status: 'trialing' }),
+					over('2026-12-20'),
+					// Paid from the start, moved to another organization, and never gave a card.
+					bought({ trial_started_at: '2026-12-25T00:00:00Z' }),
+					row({ trial_started_at: '2026-12-25T00:00:00Z' }),
+					row({ trial_started_at: '2026-12-25T00:00:00Z', trial_ends_at: '2027-01-24T00:00:00Z' })
 				],
 				now
 			)

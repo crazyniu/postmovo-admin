@@ -39,6 +39,8 @@ export interface PlanRow {
 	trial_started_at: Date | string | null;
 	/** The end of a trial without a card. One with a card ends with its subscription's period. */
 	trial_ends_at: Date | string | null;
+	/** When a trial with a card ends or ended. Null for a subscription paid from the start. */
+	card_trial_ends_at: Date | string | null;
 	subscription_store: string | null;
 	subscription_status: string | null;
 	renews_at: Date | string | null;
@@ -113,9 +115,9 @@ export const TRIAL_DAYS = 30;
  */
 export function stayed(rows: PlanRow[], now = Date.now()): { ended: number; pay: number } {
 	const over = rows.filter((row) => {
-		if (!row.trial_started_at || !row.subscription_store) return false;
-		const days = (now - new Date(row.trial_started_at).getTime()) / DAY;
-		return days >= TRIAL_DAYS && days < TRIAL_DAYS + 30;
+		if (!row.card_trial_ends_at || row.subscription_status === 'trialing') return false;
+		const days = (now - new Date(row.card_trial_ends_at).getTime()) / DAY;
+		return days >= 0 && days < 30;
 	});
 	return { ended: over.length, pay: over.filter(pays).length };
 }
