@@ -390,12 +390,16 @@ export async function givePlan(
 			from organizations o left join organization_plans p on p.organization_id = o.id
 			where o.id = ${organizationId}`;
 		if (!organization || boughtIn(organization)) return null;
-		await tx`
+		const [changed] = await tx<{ organization_id: string }[]>`
 			insert into organization_plans (organization_id, plan, channels, billing_cycle, updated_at)
 			values (${organizationId}, ${change.plan}, ${granted}, ${change.cycle}, now())
 			on conflict (organization_id) do update set
 				plan = excluded.plan, channels = excluded.channels, billing_cycle = excluded.billing_cycle,
-				updated_at = excluded.updated_at`;
+				updated_at = excluded.updated_at
+			where not (organization_plans.subscription_store <> ''
+				and organization_plans.subscription_status in ('active', 'trialing', 'past_due'))
+			returning organization_id`;
+		if (!changed) return null;
 		const { name, free_ended } = organization;
 		return { name, plan: change.plan === 'free' && free_ended ? 'none' : change.plan };
 	});
@@ -405,18 +409,22 @@ export async function givePlan(
 export async function extendTrial(
 	organizationId: string,
 	days: number
-): Promise<{ name: string } | null> {
+): Promise<{ name: string } | { refusal: 'plan' } | null> {
 	const sql = await business();
 	const [organization] = await sql<{ name: string }[]>`
 		select name from organizations where id = ${organizationId}`;
 	if (!organization) return null;
-	await sql`
+	const [changed] = await sql<{ organization_id: string }[]>`
 		insert into organization_plans (organization_id, plan, channels, billing_cycle, trial_started_at, trial_ends_at, updated_at)
 		values (${organizationId}, 'free', 0, 'monthly', now(), now() + ${days}::int * interval '1 day', now())
 		on conflict (organization_id) do update set
 			trial_started_at = coalesce(organization_plans.trial_started_at, excluded.trial_started_at),
-			trial_ends_at = excluded.trial_ends_at, updated_at = excluded.updated_at`;
-	return organization;
+			trial_ends_at = excluded.trial_ends_at, updated_at = excluded.updated_at
+		where organization_plans.plan = 'free'
+			and not (organization_plans.subscription_store <> ''
+				and organization_plans.subscription_status in ('active', 'trialing', 'past_due'))
+		returning organization_id`;
+	return changed ? organization : { refusal: 'plan' };
 }
 
 export async function signOutCustomer(
