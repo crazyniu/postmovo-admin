@@ -3,7 +3,10 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 
 test('overview counts real recorded trials, not a direct-paid eligibility marker', () => {
-	const source = readFileSync(new URL('../src/lib/server/pages/overview.ts', import.meta.url), 'utf8');
+	const source = readFileSync(
+		new URL('../src/lib/server/pages/overview.ts', import.meta.url),
+		'utf8'
+	);
 	const predicate = source.match(
 		/exists \(select 1 from organization_members m join organization_plans p on p.organization_id = m.organization_id\s+where m\.user_id = u\.id and m\.role = 'owner'.*?\) as tried/s
 	)?.[0];

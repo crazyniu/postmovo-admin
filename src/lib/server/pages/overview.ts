@@ -91,7 +91,7 @@ export async function loadOverview(period: Period) {
 					exists (select 1 from publications p where p.created_by = u.id and p.status = 'published') as posted,
 					exists (select 1 from organization_members m join organization_plans p on p.organization_id = m.organization_id
 					  where m.user_id = u.id and m.role = 'owner'
-						  and (p.trial_ends_at is not null or p.card_trial_ends_at is not null)) as tried,
+					    and (p.trial_ends_at is not null or p.card_trial_ends_at is not null)) as tried,
 					${paysNow(sql)} as paying
 				from users u left join user_sign_ups s on s.user_id = u.id
 				where u.created_at >= ${from}
